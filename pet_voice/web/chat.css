@@ -465,7 +465,32 @@ button.binder-tab:disabled {
   cursor: pointer;
   user-select: none;
   touch-action: manipulation;
-  transform-origin: 50% 10px;
+  transform-origin: 50% 19px;
+}
+
+/* The riveted loop stays on the spine. Only the links below it swing. */
+.binder-keychain::after {
+  content: "";
+  position: absolute;
+  top: 14px;
+  left: 46px;
+  width: 19px;
+  height: 10px;
+  border-radius: 4px 6px 6px 4px;
+  border: 1px solid #545875;
+  background: radial-gradient(circle at 76% 50%, #eefaff 1px, #697492 2px, transparent 2.5px),
+              linear-gradient(#f6fbff, #a9bad6 44%, #7b8ba9 75%, #b4c5df);
+  box-shadow: 0 1px 2px #29345955;
+  z-index: 3;
+}
+
+.kc-strap {
+  position: relative;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  width: 100%;
+  transform-origin: 50% 17px;
   --idle-sway: strap-sway 5.2s ease-in-out infinite;
   animation: var(--idle-sway);
   filter: drop-shadow(0 6px 12px rgba(40, 56, 102, 0.26));
@@ -473,12 +498,24 @@ button.binder-tab:disabled {
 
 .binder-keychain img { pointer-events: none; }
 .binder-keychain:focus-visible { outline: 3px solid rgba(66, 200, 238, .8); outline-offset: 4px; border-radius: 18px; }
-.binder-keychain.is-jiggling { animation: var(--idle-sway), strap-jiggle .82s ease-in-out both; }
+.binder-keychain.is-jiggling .kc-strap { animation: var(--idle-sway), strap-jiggle .82s ease-in-out both; }
 
 .kc-ring {
   width: 38px;
   height: auto;
-  margin-bottom: -10px;
+  margin-bottom: -23px;
+  filter: drop-shadow(0 2px 2px #26315844);
+}
+
+/* One side of the small link passes behind the ring, the other in front. */
+.binder-keychain::before {
+  content: "";
+  position: absolute;
+  top: 0;
+  width: 38px;
+  height: 38px;
+  background: url('/theme/key_ring.png') center / contain no-repeat;
+  clip-path: inset(60% 0 0 50%);
   z-index: 1;
 }
 
@@ -498,7 +535,7 @@ button.binder-tab:disabled {
 
 .kc-charm {
   position: absolute;
-  top: 61px;
+  top: 39px;
   left: 0;
   width: 76px;
   height: auto;

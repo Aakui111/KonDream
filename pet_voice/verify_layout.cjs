@@ -22,12 +22,13 @@ if(t==='chat'){
  const keychain=page.locator('.binder-keychain');
  assert.equal(await keychain.getAttribute('role'),'button');
  assert.equal(await keychain.getAttribute('tabindex'),'0');
- const idle=await keychain.evaluateHandle(e=>e.getAnimations().find(a=>a.animationName==='strap-sway'));
+ const strap=keychain.locator('.kc-strap');
+ const idle=await strap.evaluateHandle(e=>e.getAnimations().find(a=>a.animationName==='strap-sway'));
  for(const key of ['Enter','Space']){
    await keychain.press(key);
-   assert(await keychain.evaluate((e,idle)=>e.getAnimations().includes(idle) && e.getAnimations().some(a=>a.animationName==='strap-jiggle'),idle));
-   await page.waitForFunction(()=>getComputedStyle(document.querySelector('.binder-keychain')).animationName==='strap-sway');
-   assert(await keychain.evaluate((e,idle)=>e.getAnimations().includes(idle),idle),'轻摆动画不应重启');
+   assert(await strap.evaluate((e,idle)=>e.getAnimations().includes(idle) && e.getAnimations().some(a=>a.animationName==='strap-jiggle'),idle));
+   await page.waitForFunction(()=>getComputedStyle(document.querySelector('.kc-strap')).animationName==='strap-sway');
+   assert(await strap.evaluate((e,idle)=>e.getAnimations().includes(idle),idle),'轻摆动画不应重启');
  }
  await idle.dispose();
  await keychain.blur();
@@ -35,7 +36,8 @@ if(t==='chat'){
 for(let [width,height,name] of [[1440,900,'wide'],[1024,700],[768,640],[390,820,'narrow'],[320,660]]){
 await page.setViewportSize({width,height});await page.waitForTimeout(400);const overflow=await page.evaluate(()=>Array.from(document.querySelectorAll('main,.binder-tabs,.binder-content,.bar,body,header,.edit,.monitor,.clips')).filter(a=>a.scrollWidth>a.clientWidth+1).map(a=>[a.className,a.scrollWidth-a.clientWidth]));assert.deepEqual(overflow,[],t+width);console.log(t,width);
 if(t==='chat'){
- const charm=page.locator('.kc-charm'),strap=page.locator('.binder-keychain');
+ const charm=page.locator('.kc-charm'),strap=page.locator('.kc-strap');
+ const ring=page.locator('.kc-ring'),anchor=await ring.boundingBox();
  const box=await charm.boundingBox();
  assert(box.x>=0 && box.x+box.width<=width,'挂饰被裁切 '+width);
  const clickCharm=async()=>{
@@ -51,8 +53,10 @@ if(t==='chat'){
    assert(await strap.evaluate((e,old)=>e.getAnimations().some(a=>a.animationName==='strap-jiggle' && a!==old),first));
  }
  await first.dispose();
- await page.waitForFunction(()=>getComputedStyle(document.querySelector('.binder-keychain')).animationName==='strap-sway');
- await strap.blur();
+ await page.waitForTimeout(120);
+ assert.deepEqual(await ring.boundingBox(),anchor,'摆动时固定环应留在书脊上');
+ await page.waitForFunction(()=>getComputedStyle(document.querySelector('.kc-strap')).animationName==='strap-sway');
+ await page.locator('.binder-keychain').blur();
 }
 if(name)await page.screenshot({path:'outputs/界面改版/'+t+'-'+name+'.png',fullPage:t==='studio'});
 if(t==='chat'&&name){await page.locator('#message').focus();assert(await page.locator('#message').evaluate(e=>e===document.activeElement));for(let id of ['settings','historyBtn']){await page.click('#'+id);await page.waitForSelector('dialog[open]');await page.keyboard.press('Escape')}await page.evaluate(()=>document.querySelector('main').scrollTop=0)}
