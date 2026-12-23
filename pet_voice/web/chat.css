@@ -1352,7 +1352,6 @@ main {
 #model { background:#ffffffad; color:#51567b; border-color:#fff; }
 #log {
   scrollbar-color:#666681 #ffffffa1;
-  background:url('/theme/game/dream_park.png') center 85% / min(38%,175px) auto no-repeat;
 }
 #log article.pet > div { color:#454769; background:#fffffff2; box-shadow:0 3px 6px #544c7620; }
 #log article.pet > div.speakable { border-radius:25px; padding-block:13px; }
