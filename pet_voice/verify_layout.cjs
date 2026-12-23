@@ -16,6 +16,21 @@ const fs=require('fs');
 const opts=fs.readdirSync('live2d/models',{recursive:true}).filter(f=>f.endsWith('.model3.json')).sort((a,b)=>path.basename(a).localeCompare(path.basename(b))).map((f,i)=>({服装:['默认','浓香金桂','梦幻之露','1UP运动风情'][i],模型配置:'models/'+f.replaceAll('\\','/')}));
 await page.route('**/live2d/**',r=>r.fulfill({path:path.join(__dirname,'web',new URL(r.request().url()).pathname)}));
 await page.route('**/avatar/**',r=>{let f=decodeURIComponent(new URL(r.request().url()).pathname.slice(8));return f.endsWith('索引.json')?r.fulfill({json:opts}):r.fulfill({path:path.resolve('live2d',f)})});
+async function checkPicker(id, width){
+ const menu=page.locator('#'+id);
+ if(!await menu.evaluate(e=>CSS.supports('appearance:base-select')))return;
+ assert.equal(await menu.evaluate(e=>getComputedStyle(e).appearance),'base-select');
+ await menu.click();
+ await page.waitForSelector('#'+id+':open');
+ const rect=await menu.locator('option:checked').boundingBox();
+ assert(rect && rect.x>=0 && rect.x+rect.width<=width+1,id+' option bounds '+JSON.stringify(rect));
+ if(width===390){
+   const screen=new URL(page.url()).pathname==='/studio'?'studio':'chat';
+   await page.screenshot({path:'outputs/界面改版/'+screen+'-picker-'+id+'.png'});
+ }
+ await page.keyboard.press('Escape');
+ await page.waitForSelector('#'+id+':open',{state:'detached'});
+}
 for(let t of ['chat','studio']){
 await page.setViewportSize({width:1440,height:900});await page.goto('http://127.0.0.1:18989/'+(t==='chat'?'':'studio'));
 if(t==='chat'){await page.waitForFunction(()=>!document.querySelector('main').classList.contains('booting')&&!document.querySelector('#stageMessage').textContent,null,{timeout:18000});for(const selector of ['.stage-hud-left','.stage-memory-tag','.stage-sig','.stage-bottom-nav','#focusChat'])assert.equal(await page.locator(selector).count(),0,selector)}
@@ -63,18 +78,33 @@ if(t==='chat'){
  await page.locator('.binder-keychain').blur();
 }
 if(name)await page.screenshot({path:'outputs/界面改版/'+t+'-'+name+'.png',fullPage:t==='studio'});
-if(t==='chat'&&name){
+if(t==='studio'&&(name||width===320)){for(const id of ['inference','steps'])await checkPicker(id,width)}
+if(t==='chat'&&(name||width===320)){
+ await checkPicker('outfit',width);
  await page.locator('#message').focus();assert(await page.locator('#message').evaluate(e=>e===document.activeElement));
  for(let id of ['settings','historyBtn']){
    await page.click('#'+id);
    const dialog=page.locator('dialog[open]');
    await dialog.waitFor();
    assert(await dialog.evaluate(d=>[d,d.querySelector('.dlg-body')].every(e=>e.scrollWidth<=e.clientWidth+1)),id+' overflow');
-   await dialog.screenshot({path:'outputs/界面改版/'+id+'-'+name+'.png',animations:'disabled'});
+   if(id==='settings'){
+     for(const control of ['choice','inference','voiceSteps'])await checkPicker(control,width);
+     await dialog.locator('.dlg-body').evaluate(e=>e.scrollTop=0);
+   }
+   if(name)await dialog.screenshot({path:'outputs/界面改版/'+id+'-'+name+'.png',animations:'disabled'});
    await page.keyboard.press('Escape');
  }
  await page.evaluate(()=>document.querySelector('main').scrollTop=0);
 }
-}if(t==='chat'){await page.selectOption('#outfit',{index:1});await page.waitForFunction(()=>!document.querySelector('#outfit').disabled);assert.equal(await page.locator('#outfit').inputValue(),opts[1].模型配置);console.log('换装',await page.locator('#outfit').inputValue(),await page.locator('#stageMessage').innerText())}
+}if(t==='chat'){
+ await page.route('**/chat/history',r=>r.fulfill({json:{items:Array.from({length:20},(_,id)=>({id,title:'长对话标题'.repeat(15),count:10,updated_at:1700000000}))}}));
+ await page.route('**/chat/memory',r=>r.fulfill({json:{items:[{id:1,text:'LongMemory'.repeat(25)}]}}));
+ await page.click('#historyBtn');
+ await page.locator('#historyList li').last().waitFor();
+ assert(await page.locator('#historyDialog .dlg-body').evaluate(e=>e.scrollHeight>e.clientHeight && e.scrollWidth<=e.clientWidth+1));
+ await page.locator('#memoryList li').scrollIntoViewIfNeeded();
+ assert(await page.locator('#historyClose').evaluate(e=>e.getBoundingClientRect().bottom<=innerHeight));
+ await page.click('#historyClose');
+ await page.selectOption('#outfit',{index:1});await page.waitForFunction(()=>!document.querySelector('#outfit').disabled);assert.equal(await page.locator('#outfit').inputValue(),opts[1].模型配置);console.log('换装',await page.locator('#outfit').inputValue(),await page.locator('#stageMessage').innerText())}
 }console.log(errors);assert.deepEqual(errors,[]);
 }finally{await browser.close()}})().catch(e=>{console.error(e);process.exitCode=1})

@@ -1,6 +1,7 @@
 <!doctype html><html lang="zh-CN"><head><meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1">
 <title>KonDream · 白上吹雪</title><link rel="icon" href="/theme/sukonbu_motif.png"><link rel="stylesheet" href="/chat.css">
+<link rel="stylesheet" href="/theme/options.css">
 <script defer src="/steps.js"></script>
 <script defer src="/ui_sfx.js"></script>
 <script defer src="/chat.js"></script>
@@ -72,26 +73,25 @@
       </div>
     </div>
   </div>
-<dialog>
+<dialog aria-labelledby="settingsTitle">
   <form>
     <div class="dlg-wave">
-      <h2>聊天与语音设置</h2>
+      <h2 id="settingsTitle">聊天与语音设置</h2>
       <button type="button" class="dlg-close" aria-label="关闭">×</button>
     </div>
     <div class="dlg-body">
+      <h3 class="option-title chat-title">云端对话</h3>
       <div class="set-card">
-        <label>对话模型<select id="choice"><option value="deepseek-flash">DeepSeek V4.1 Flash</option><option value="gemini-3.5-flash-lite">Gemini 3.5 Flash-Lite</option></select></label>
-      </div>
-      <div class="set-card">
+        <label class="option-row">对话模型<select id="choice"><option value="deepseek-flash">DeepSeek V4.1 Flash</option><option value="gemini-3.5-flash-lite">Gemini 3.5 Flash-Lite</option></select></label>
         <label id="keyRow"><span class="key-head"><span id="keyLabel">DeepSeek API Key</span><em id="keyBadge" class="key-badge">未配置</em></span><input type="password" id="key" autocomplete="off" placeholder="粘贴密钥，点完成自动加密保存"></label>
         <p id="info"><a id="keyLink" href="https://platform.deepseek.com/api_keys" target="_blank" rel="noreferrer">前往 DeepSeek 获取密钥 ↗</a></p>
       </div>
+      <h3 class="option-title voice-title">本机朗读</h3>
       <div class="set-card">
-        <label>推理引擎<select id="inference"><option value="rust">Rust（CUDA）· 合成快，低延迟</option><option value="cpu">CPU（INT8）· 不占显存，低性能占用</option></select></label>
+        <label class="option-row">推理引擎<select id="inference"><option value="rust">Rust（CUDA）· 合成快，低延迟</option><option value="cpu">CPU（INT8）· 不占显存，低性能占用</option></select></label>
+        <label class="option-row">采样步数<select id="voiceSteps"><option value="16">16 步 · 速度快，低延迟</option><option value="24" selected>24 步 · 均衡清晰，默认推荐</option><option value="40">40 步 · 细节最稳，耗时较长</option></select></label>
       </div>
-      <div class="set-card">
-        <label>采样步数<select id="voiceSteps"><option value="16">16 步 · 速度快，低延迟</option><option value="24" selected>24 步 · 均衡清晰，默认推荐</option><option value="40">40 步 · 细节最稳，耗时较长</option></select></label>
-      </div>
+      <h3 class="option-title sound-title">音量</h3>
       <div class="set-card">
         <label class="volume-row">语音音量 <span id="volumeVal">100%</span><input type="range" id="volume" min="0" max="150" step="5" value="100"></label>
         <label class="volume-row">界面音效 <span id="uiVolumeVal">55%</span><input type="range" id="uiVolume" min="0" max="100" step="5" value="55"></label>
@@ -108,16 +108,16 @@
     </div>
   </form>
 </dialog>
-<dialog id="historyDialog">
+<dialog id="historyDialog" aria-labelledby="historyTitle">
   <div class="dlg-wave">
-    <h2>历史与记忆</h2>
+    <h2 id="historyTitle">历史与记忆</h2>
     <button type="button" class="dlg-close" aria-label="关闭">×</button>
   </div>
   <div class="dlg-body">
-    <h3 class="mem-head">历史对话</h3>
+    <h3 class="option-title chat-title">历史对话</h3>
     <ul id="historyList"></ul>
     <p id="historyEmpty" hidden>暂无保存的历史对话。</p>
-    <h3 class="mem-head">长期记忆（每满 10 轮自动提炼）</h3>
+    <h3 class="option-title memory-title">长期记忆 <small>每满 10 轮自动提炼</small></h3>
     <ul id="memoryList"></ul>
     <p id="memoryEmpty" hidden>暂无长期记忆。</p>
   </div>

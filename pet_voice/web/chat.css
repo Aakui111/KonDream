@@ -881,8 +881,8 @@ button.binder-tab:disabled {
 
 /* Settings & History modals — matching in-game Options screen */
 dialog {
-  width: min(500px, 92vw);
-  max-height: 88dvh;
+  width: min(620px, 94vw);
+  max-height: 92dvh;
   padding: 0;
   border: 0;
   border-radius: 26px;
@@ -892,15 +892,16 @@ dialog {
   box-shadow: 0 24px 60px rgba(30, 48, 92, 0.32), 0 0 0 3px rgba(255, 255, 255, 0.85);
 }
 
+#historyDialog[open] { display:flex; flex-direction:column; }
 dialog::backdrop {
-  background: rgba(28, 42, 74, 0.42);
+  background: rgba(43, 57, 103, 0.46);
   backdrop-filter: blur(5px);
 }
 
 dialog form {
   display: flex;
   flex-direction: column;
-  max-height: 88dvh;
+  max-height: 92dvh;
 }
 
 .dlg-wave {
@@ -947,7 +948,9 @@ dialog form {
 }
 
 .dlg-body {
-  padding: 14px 20px 10px;
+  min-height:0;
+  padding: 12px 24px 18px;
+  overscroll-behavior:contain;
   overflow-y: auto;
   display: flex;
   flex-direction: column;
@@ -1052,7 +1055,8 @@ dialog form {
   appearance: none;
   height: 7px;
   border-radius: 999px;
-  background: #d9eef9;
+  background:linear-gradient(90deg,#28c6f3,#70dbed var(--level),#dce9f3 var(--level));
+  min-width:0;
   outline: none;
   cursor: pointer;
 }
@@ -1072,7 +1076,7 @@ dialog form {
   margin: 2px 6px;
   font-size: 12px;
   line-height: 1.5;
-  color: var(--ink-soft);
+  color:#545f80;
 }
 
 .set-inline {
@@ -1092,7 +1096,8 @@ dialog form {
   align-items: center;
   justify-content: flex-end;
   gap: 10px;
-  padding: 12px 20px 16px;
+  flex-shrink:0;
+  padding: 12px 22px 14px;
   border-top: 1px solid #dfebf5;
   background: rgba(255, 255, 255, 0.65);
 }
@@ -1139,12 +1144,59 @@ dialog form {
   transform: translateY(-1px);
 }
 
-/* History & Memory list inside historyDialog */
-.mem-head {
-  margin: 4px 6px 2px;
-  font-size: 13.5px;
-  font-weight: 800;
-  color: var(--cyan-deep);
+/* Grouped settings and history sections */
+.option-title {
+  display:flex;
+  align-items:center;
+  gap:8px;
+  color:#535583;
+  font-size:14px;
+  margin:4px 3px 0;
+}
+.option-title::before {
+  content:"";
+  flex:0 0 20px;
+  height:20px;
+  background:#6275c4;
+  mask:var(--section-icon) center / contain no-repeat;
+}
+.option-title::after {
+  content:"";
+  flex:1;
+  height:2px;
+  background:url('/theme/game/binder_divider.png') center / 440px 2px;
+  opacity:.4;
+}
+.option-title small { color:#616b88; font-weight:500; }
+.chat-title { --section-icon:url('/theme/game/icon_comment.png'); }
+.voice-title { --section-icon:url('/theme/game/icon_mic.png'); }
+.sound-title { --section-icon:url('/theme/game/icon_volume.png'); }
+.memory-title { --section-icon:url('/theme/game/icon_star.png'); }
+.set-card .option-row { flex-direction:row; align-items:center; justify-content:space-between; }
+.option-row select { width:72%; min-width:0; }
+.set-card label + label { margin-top:10px; padding-top:10px; border-top:1px solid #e4edf7; }
+.volume-row input { min-width:0; margin:8px 0; }
+.volume-row span { order:1; font-variant-numeric:tabular-nums; }
+:is(#volume,#uiVolume):focus-visible { outline:2px solid #526ecb; outline-offset:6px; }
+.dlg-foot .btn-primary { min-width:120px; }
+#apply::before { content:'✓'; margin-right:7px; }
+#forget { margin-right:auto; color:#93516e; border-color:#ebc9da; }
+#memory { flex:1 1 180px; color:#596584; }
+#historyList:empty, #memoryList:empty { display:none; }
+#memoryList li span { min-width:0; overflow-wrap:anywhere; }
+#historyList li:has(.active) { box-shadow:inset 0 0 0 2px #65cfee; background:#f2fcff; }
+#historyList li:has(.hist-open:hover) { background:#edfbff; }
+.hist-open strong { max-width:100%; }
+#info a, .volume-row :is(#volumeVal,#uiVolumeVal) { color:#117ba8; }
+@media(max-width:560px){
+  .dlg-body { padding:10px 12px 14px; gap:8px; }
+  .dlg-foot { padding:10px 12px; }
+  .dlg-foot button { padding-inline:12px; }
+  .set-card { padding:10px 12px; }
+  .set-card .option-row { flex-direction:column; align-items:stretch; }
+  .option-row select { width:100%; font-size:12.5px; padding-inline:8px; }
+  .set-card input[type=password] { font-size:12px; }
+  .dlg-wave { padding-inline:15px; }
 }
 
 #historyList,
@@ -1203,7 +1255,7 @@ dialog form {
 }
 
 .hist-open.active strong {
-  color: var(--cyan-deep);
+  color: #117ba8;
 }
 
 .hist-del {
@@ -1223,12 +1275,26 @@ dialog form {
   background: #ffe5eb;
 }
 
-#historyEmpty,
-#memoryEmpty {
-  margin: 2px 8px 6px;
-  font-size: 12.5px;
-  color: var(--ink-soft);
+#historyEmpty, #memoryEmpty {
+  margin:0 0 8px;
+  padding:20px 12px;
+  border:2px solid white;
+  border-radius:19px;
+  background:#ffffffbf;
+  text-align:center;
+  font-size:13px;
+  color:#586489;
 }
+#historyEmpty::before, #memoryEmpty::before {
+  content:"";
+  display:block;
+  margin:0 auto 8px;
+  width:42px;
+  height:38px;
+  background:linear-gradient(135deg,#75d8f5,#8991dd);
+  mask:url('/theme/game/icon_open_book.png') center / contain no-repeat;
+}
+#memoryEmpty::before { mask-image:url('/theme/game/icon_star.png'); }
 
 /* Compact window adaptation */
 @media (max-width: 900px) {
@@ -1362,9 +1428,9 @@ dialog { background:linear-gradient(#f2f5f9df,#eaf2f8f2),url('/theme/game/patter
 .dlg-wave::before {
   content:"";
   position:absolute;
-  inset:0 0 -5px;
+  inset:0 0 -3px;
   z-index:-1;
-  background:linear-gradient(120deg,#24b6ec,#6adcff);
+  background:linear-gradient(115deg,#0ca6dfbf,#65dcff8c),url('/theme/game/pattern_common.png') center / 130px,#28baee;
   mask:url('/theme/game/corner_wave.png') left top / max(100%, 570px) 100% no-repeat;
 }
 .dlg-wave h2 { font-size:17px; }

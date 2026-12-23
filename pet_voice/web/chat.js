@@ -366,6 +366,7 @@ function syncVolumeUI(){
   const pct=Math.round(voiceVolume*100);
   el('volume').value=String(pct);
   el('volumeVal').textContent=pct+'%';
+  el('volume').style.setProperty('--level',pct/150*100+'%');
 }
 const voiceOptions=configureVoiceSteps(el('voiceSteps'));
 function makeWaiting(){
@@ -548,7 +549,7 @@ async function send(){
 syncVolumeUI();
 el('volume').oninput=()=>{
   voiceVolume=Number(el('volume').value)/100;
-  el('volumeVal').textContent=Math.round(voiceVolume*100)+'%';
+  syncVolumeUI();
   if(playback?.gain)playback.gain.gain.value=voiceVolume;
   try{localStorage.setItem(volumeKey,String(voiceVolume))}catch{}
 };

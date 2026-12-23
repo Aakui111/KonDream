@@ -1,0 +1,47 @@
+/* Native keyboard navigation and a system picker on older browsers. */
+@supports (appearance: base-select) {
+  select, #outfit, select::picker(select) { appearance:base-select; }
+  select, .options select {
+    display:flex;
+    align-items:center;
+    justify-content:space-between;
+    gap:6px;
+    white-space:nowrap;
+  }
+  select::picker-icon { color:#179dcf; font-size:12px; }
+  #outfit::picker-icon { display:none; }
+  #outfit { min-width:6.5em; }
+  select::picker(select) {
+    margin-block:6px;
+    padding:6px;
+    max-width:94vw;
+    max-height:min(300px,55dvh);
+    background:#eff8ff;
+    border:2px solid white;
+    border-radius:18px;
+    box-shadow:0 8px 28px #273b7040,0 0 0 1px #a9ddf4;
+    scrollbar-width:thin;
+    scrollbar-color:#78cbed transparent;
+  }
+  #outfit::picker(select) { min-width:154px; }
+  select option {
+    display:flex;
+    align-items:center;
+    gap:8px;
+    padding:10px;
+    border-radius:12px;
+    background:white;
+    color:#434e79;
+    white-space:normal;
+    font:600 13px/1.5 "Segoe UI","Microsoft YaHei",sans-serif;
+  }
+  select option + option { margin-top:4px; }
+  select option:checked {
+    background:linear-gradient(115deg,#088fc8de,#6271cedb),url('game/pattern_common.png') center / 120px,#28baee;
+    color:white;
+  }
+  select option:hover:not(:checked) { background:#d6f4ff; }
+  select option:focus-visible { outline:2px solid #304aa7; outline-offset:-2px; }
+  select option::checkmark { order:1; margin-left:auto; font-weight:900; }
+  select option:disabled { opacity:.55; }
+}

@@ -10,7 +10,10 @@
 
   function setVolume(value) {
     volume = Math.max(0, Math.min(100, Number(value)));
-    if (slider) slider.value = volume;
+    if (slider) {
+      slider.value = volume;
+      slider.style.setProperty('--level', volume + '%');
+    }
     if (label) label.textContent = volume + '%';
     if (master) master.gain.setTargetAtTime(volume/100, ctx.currentTime, .006);
   }
