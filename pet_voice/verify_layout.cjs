@@ -22,11 +22,14 @@ if(t==='chat'){
  const keychain=page.locator('.binder-keychain');
  assert.equal(await keychain.getAttribute('role'),'button');
  assert.equal(await keychain.getAttribute('tabindex'),'0');
+ const idle=await keychain.evaluateHandle(e=>e.getAnimations().find(a=>a.animationName==='strap-sway'));
  for(const key of ['Enter','Space']){
    await keychain.press(key);
-   assert.equal(await keychain.evaluate(e=>getComputedStyle(e).animationName),'strap-jiggle');
+   assert(await keychain.evaluate((e,idle)=>e.getAnimations().includes(idle) && e.getAnimations().some(a=>a.animationName==='strap-jiggle'),idle));
    await page.waitForFunction(()=>getComputedStyle(document.querySelector('.binder-keychain')).animationName==='strap-sway');
+   assert(await keychain.evaluate((e,idle)=>e.getAnimations().includes(idle),idle),'轻摆动画不应重启');
  }
+ await idle.dispose();
  await keychain.blur();
 }
 for(let [width,height,name] of [[1440,900,'wide'],[1024,700],[768,640],[390,820,'narrow'],[320,660]]){
@@ -40,13 +43,14 @@ if(t==='chat'){
    await page.mouse.click(x+w/2,y+h/2);
  };
  await clickCharm();
- assert.equal(await strap.evaluate(e=>getComputedStyle(e).animationName),'strap-jiggle');
+ const jiggle=e=>e.getAnimations().find(a=>a.animationName==='strap-jiggle');
+ const first=await strap.evaluateHandle(jiggle);
+ assert(await first.evaluate(a=>!!a),'点击应触发挂饰晃动');
  if(name){
-   const first=await strap.evaluateHandle(e=>e.getAnimations()[0]);
    await clickCharm();
-   assert(await strap.evaluate((e,old)=>e.getAnimations()[0]!==old && getComputedStyle(e).animationName==='strap-jiggle',first));
-   await first.dispose();
+   assert(await strap.evaluate((e,old)=>e.getAnimations().some(a=>a.animationName==='strap-jiggle' && a!==old),first));
  }
+ await first.dispose();
  await page.waitForFunction(()=>getComputedStyle(document.querySelector('.binder-keychain')).animationName==='strap-sway');
  await strap.blur();
 }

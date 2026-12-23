@@ -135,9 +135,10 @@ main:not(.booting) #bootScreen {
   50% { transform: translateY(-7px) rotate(2deg); }
 }
 
+/* Keep the idle rotation running while the click adds a temporary transform. */
 @keyframes strap-sway {
-  0%, 100% { transform: rotate(-1.8deg); }
-  50% { transform: rotate(2.1deg); }
+  0%, 100% { rotate: -1.8deg; }
+  50% { rotate: 2.1deg; }
 }
 
 @keyframes strap-jiggle {
@@ -465,13 +466,14 @@ button.binder-tab:disabled {
   user-select: none;
   touch-action: manipulation;
   transform-origin: 50% 10px;
-  animation: strap-sway 5.2s ease-in-out infinite;
+  --idle-sway: strap-sway 5.2s ease-in-out infinite;
+  animation: var(--idle-sway);
   filter: drop-shadow(0 6px 12px rgba(40, 56, 102, 0.26));
 }
 
 .binder-keychain img { pointer-events: none; }
 .binder-keychain:focus-visible { outline: 3px solid rgba(66, 200, 238, .8); outline-offset: 4px; border-radius: 18px; }
-.binder-keychain.is-jiggling { animation: strap-jiggle .82s cubic-bezier(.22,.8,.35,1) both; }
+.binder-keychain.is-jiggling { animation: var(--idle-sway), strap-jiggle .82s ease-in-out both; }
 
 .kc-ring {
   width: 38px;
