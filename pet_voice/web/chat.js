@@ -52,31 +52,123 @@ function formatTime(ts){
   const d=new Date(ts*1000);
   return `${d.getMonth()+1}/${d.getDate()} ${String(d.getHours()).padStart(2,'0')}:${String(d.getMinutes()).padStart(2,'0')}`;
 }
-async function openHistory(){
-  const list=el('historyList'), empty=el('historyEmpty');
-  const memList=el('memoryList'), memEmpty=el('memoryEmpty');
-  list.replaceChildren();empty.hidden=true;
+const IMPORT_ROLE_NAMES={user:'user',human:'user',you:'user',me:'user',用户:'user',assistant:'pet',model:'pet',pet:'pet',ai:'pet',白上:'pet',狐:'pet',宠物:'pet'};
+function importedRole(value){
+  const key=String(value??'').trim().toLowerCase();
+  return Object.hasOwn(IMPORT_ROLE_NAMES,key)?IMPORT_ROLE_NAMES[key]:null;
+}
+function importedText(value){
+  if(typeof value==='string')return value;
+  if(Array.isArray(value))return value.map(importedText).filter(Boolean).join('\n');
+  if(!value||typeof value!=='object')return '';
+  if(Array.isArray(value.parts))return value.parts.map(part=>typeof part==='string'?part:importedText(part?.text??part)).filter(Boolean).join('\n');
+  for(const key of ['text','content','body']){
+    if(value[key]!==undefined){const text=importedText(value[key]);if(text)return text}
+  }
+  return '';
+}
+function parseImport(source,format){
+  const speakers=new Map();
+  function add(name,text){
+    name=String(name??'').trim();text=text.trim();
+    if(!name||!text)return;
+    if(!speakers.has(name))speakers.set(name,[]);
+    speakers.get(name).push(text);
+  }
+  function record(value){
+    if(!value||typeof value!=='object')return;
+    if(Array.isArray(value))return value.forEach(record);
+    if(value.mapping){
+      const path=[],seen=new Set();
+      for(let id=value.current_node;id&&value.mapping[id]&&!seen.has(id);id=value.mapping[id].parent){
+        seen.add(id);path.push(value.mapping[id]);
+      }
+      (path.length?path.reverse():Object.values(value.mapping)).forEach(node=>record(node?.message));
+      return;
+    }
+    if(Array.isArray(value.messages))return record(value.messages);
+    const m=typeof value.message==='object'&&value.message||value;
+    const role=m.role??m.author?.role;
+    if(/^(system|developer|tool)$/i.test(role)||m.metadata?.is_visually_hidden_from_conversation)return;
+    const sender=m.sender?.nickname??m.sender?.name??m.sender??m.from??m.author?.name??role;
+    if(typeof sender==='string')add(sender,importedText(m.text??m.content??m.body??m.message));
+  }
+  source=source.trim();
+  if(!source)return speakers;
+  if(format==='json'||format==='jsonl'||(!format&&/^(\{|\[\s*\{)/.test(source))){
+    try{
+      if(format==='jsonl')source.split(/\r?\n/).filter(line=>line.trim()).forEach(line=>record(JSON.parse(line)));
+      else record(JSON.parse(source));
+    }catch{throw Error('JSON 格式有误，请检查文件。')}
+    if(!speakers.size)throw Error('未找到带发言人和正文的消息。');
+    return speakers;
+  }
+  // QQ exports put the sender after a date and time, above the message.
+  const header=/^\[?\d{4}[-/.]\d{1,2}[-/.]\d{1,2}\s+\d{1,2}:\d{2}(?::\d{2})?\]?\s+(.+)$/;
+  const lines=source.split(/\r?\n/),qq=lines.some(line=>header.test(line.trim()));
+  let name='',body=[];
+  for(const raw of lines){
+    const line=raw.trim();
+    const match=qq?line.match(header):line.match(/^([^：:\n]{1,80})[：:]\s*(.*)$/);
+    if(match){
+      add(name,body.join('\n'));
+      name=match[1];body=[match[2]||''];
+    }else if(name)body.push(raw);
+  }
+  if(name)add(name,body.join('\n'));
+  else add('个人介绍',source);
+  return speakers;
+}
+// Reserve space for 600 escaped characters of rolling draft and the JSON envelope.
+function importBatches(messages){
+  const encoder=new TextEncoder(),batches=[];
+  let batch=[],size=0;
+  for(const text of messages){
+    const chars=Array.from(text);
+    for(let i=0;i<chars.length;i+=1800){
+      const part=chars.slice(i,i+1800).join('');
+      const bytes=encoder.encode(JSON.stringify(part)).length+1;
+      if(size+bytes>12000||batch.length===400){batches.push(batch);batch=[];size=0}
+      batch.push(part);size+=bytes;
+    }
+  }
+  if(batch.length)batches.push(batch);
+  return batches;
+}
+function setImportStatus(text, state=''){
+  const status=el('memoryImportStatus');status.textContent=text;
+  delete status.dataset.error;delete status.dataset.success;
+  if(state)status.dataset[state]='true';
+}
+function renderMemoryEntry(m){
+  const li=document.createElement('li');
+  const span=document.createElement('span');span.textContent=m.text||'';
+  const del=document.createElement('button');del.type='button';del.className='hist-del';del.textContent='删除';
+  del.onclick=async()=>{
+    try{
+      const res=await fetch('/chat/memory/'+m.id,{method:'DELETE'});
+      if(!res.ok||!(await res.json()).deleted)throw Error();
+      li.remove();if(!el('memoryList').children.length)el('memoryEmpty').hidden=false;
+    }catch{del.textContent='重试删除'}
+  };
+  li.append(span,del);return li;
+}
+async function loadMemoryList(){
+  const memList=el('memoryList'),memEmpty=el('memoryEmpty');
   memList.replaceChildren();memEmpty.hidden=true;
-  el('historyDialog').showModal();
   try{
     const mRes=await fetch('/chat/memory');
     const mems=mRes.ok?(await mRes.json()).items||[]:[];
     if(!mems.length)memEmpty.hidden=false;
-    for(const m of mems){
-      const li=document.createElement('li');
-      const span=document.createElement('span');span.textContent=m.text;
-      const del=document.createElement('button');
-      del.type='button';del.className='hist-del';del.textContent='删除';
-      del.onclick=async()=>{
-        try{
-          await fetch('/chat/memory/'+m.id,{method:'DELETE'});
-          li.remove();
-          if(!memList.children.length)memEmpty.hidden=false;
-        }catch{}
-      };
-      li.append(span,del);memList.append(li);
-    }
+    for(const m of mems)memList.append(renderMemoryEntry(m));
   }catch{memEmpty.hidden=false}
+}
+async function openHistory(){
+  const list=el('historyList'), empty=el('historyEmpty');
+  list.replaceChildren();empty.hidden=true;
+  resetMemoryImport();
+  el('historyDialog').showModal();
+  await loadMemoryList();
   try{
     const res=await fetch('/chat/history');
     const items=res.ok?(await res.json()).items||[]:[];
@@ -113,6 +205,90 @@ async function openHistory(){
     }
   }catch{empty.hidden=false}
 }
+const sourceBox=el('importSource'),speaker=el('importSpeaker'),build=el('memoryImportBuild');
+const localDraft=el('importLocal'),draftBox=el('importDraft'),preview=el('importPreview');
+let speakers=new Map(),batches=[],operation=null,readVersion=0,sourceFormat='';
+function lockImport(controller){
+  operation=controller;
+  for(const control of [sourceBox,speaker,el('personalOnly'),localDraft,el('memoryImportPick'),el('importSave'),draftBox])control.disabled=!!controller;
+  build.disabled=!!controller||!batches.length;
+  el('importStop').hidden=!controller;
+}
+function selectSpeaker(){
+  const messages=speakers.get(speaker.value)||[];
+  batches=importBatches(messages);
+  const text=messages.join('\n');
+  preview.hidden=!text;preview.open=false;preview.querySelector('pre').textContent=text;
+  localDraft.hidden=!text||Array.from(text).length>600;
+  build.disabled=!text;
+  el('importReview').hidden=true;draftBox.value='';
+  if(!text){setImportStatus(speakers.size?'请选择自己的昵称，只会提炼所选发言。':'支持 JSON、JSONL、TXT 和 Markdown，最大 5 MB。');return}
+  const model=el('choice').selectedOptions[0].textContent;
+  const label=el('speakerRow').hidden?'按个人介绍处理，将使用全文。':'已选 '+messages.length+' 条。';
+  setImportStatus(label+'共 '+Array.from(text).length+' 个字符。云端提炼会将所选内容和分批草稿发送给 '+model+'，预计 '+batches.length+' 次请求，可能产生费用。');
+}
+function readSource(format){
+  sourceFormat=format;
+  speakers=new Map();speaker.replaceChildren();el('speakerRow').hidden=true;
+  selectSpeaker();
+  try{
+    if(new Blob([sourceBox.value]).size>5*1024*1024)throw Error('内容不能超过 5 MB。');
+    if(el('personalOnly').checked&&sourceBox.value.trim())speakers.set('个人介绍', [sourceBox.value.trim()]);
+    else speakers=parseImport(sourceBox.value,format);
+    if(!speakers.size){if(sourceBox.value.trim())throw Error('没有识别到有效发言。');return}
+    speaker.add(new Option('请选择自己的昵称',''));
+    for(const [name,items] of speakers)speaker.add(new Option(name+' · '+items.length+' 条',name));
+    const names=[...speakers.keys()];
+    el('speakerRow').hidden=names.length===1&&names[0]==='个人介绍';
+    if(el('speakerRow').hidden)speaker.value=names[0];
+    else if(names.every(n=>importedRole(n))&&names.filter(n=>importedRole(n)==='user').length===1)
+      speaker.value=names.find(n=>importedRole(n)==='user');
+    selectSpeaker();
+  }catch(e){setImportStatus(e.message,'error')}
+}
+function resetMemoryImport(){
+  readVersion++;operation?.abort();lockImport(null);
+  el('personalOnly').checked=false;sourceBox.value='';el('memoryImportFile').value='';el('memoryImportName').textContent='尚未选择文件';
+  readSource();
+}
+function reviewDraft(text){
+  draftBox.value=text;el('importReview').hidden=false;
+  setImportStatus('请核对下方草稿，确认保存后才会写入记忆。');
+  el('importReview').scrollIntoView({block:'nearest'});
+}
+async function buildImportedMemory(){
+  if(operation||!batches.length)return;
+  const provider=currentProvider(),key=activeKeyInput().value.trim(),model=el('choice').value;
+  if(!providerConfig[provider]&&!key){setImportStatus('请先在设置中配置当前模型的 API Key。','error');return}
+  const header=provider==='gemini'?'X-Gemini-Key':'X-DeepSeek-Key';
+  const controller=new AbortController();lockImport(controller);
+  el('importReview').hidden=true;
+  let draft='';
+  try{
+    for(const [index,messages] of batches.entries()){
+      setImportStatus('正在提炼第 '+(index+1)+' / '+batches.length+' 批…');
+      const result=await post('/chat/memory/import',{model,messages,draft},key?{[header]:key}:{},controller.signal);
+      if(controller.signal.aborted)return;
+      if(typeof result.draft!=='string')throw Error('请重启本机聊天服务后重试。');
+      draft=result.draft;
+    }
+    if(draft)reviewDraft(draft);
+    else setImportStatus('没有提炼出明确的个人信息，请换一段记录。');
+  }catch(e){if(operation===controller)setImportStatus(controller.signal.aborted?'已停止，未保存记忆。':e.message,'error')}
+  finally{if(operation===controller)lockImport(null)}
+}
+el('importSave').onclick=async()=>{
+  const text=draftBox.value.trim();
+  if(!text||Array.from(text).length>600){setImportStatus('请填写 1 至 600 字的记忆。','error');return}
+  const controller=new AbortController();lockImport(controller);el('importStop').hidden=true;
+  try{
+    await post('/chat/memory/confirm',{text});
+    if(operation!==controller)return;
+    resetMemoryImport();setImportStatus('已保存到长期记忆，可在下方查看或删除。','success');
+    await loadMemoryList();
+  }catch(e){if(operation===controller)setImportStatus(e.message,'error')}
+  finally{if(operation===controller)lockImport(null)}
+};
 function currentProvider(){return el('choice').value.startsWith('gemini-')?'gemini':'deepseek'}
 function activeKeyInput(){return el('key')}
 // Clean up any legacy plaintext keys from browser localStorage.
@@ -555,6 +731,24 @@ el('volume').oninput=()=>{
 };
 el('historyBtn').onclick=openHistory;
 el('historyClose').onclick=()=>el('historyDialog').close();
+el('historyDialog').addEventListener('close',resetMemoryImport);
+el('memoryImportPick').onclick=()=>el('memoryImportFile').click();
+el('memoryImportFile').onchange=async e=>{
+  const file=e.target.files[0];if(!file)return;
+  resetMemoryImport();const version=readVersion;
+  el('memoryImportName').textContent=file.name;
+  try{
+    if(file.size>5*1024*1024)throw Error('文件不能超过 5 MB。');
+    const text=await file.text();if(version!==readVersion)return;
+    sourceBox.value=text;readSource(file.name.split('.').pop().toLowerCase());
+  }catch(error){if(version===readVersion)setImportStatus(error.message,'error')}
+};
+sourceBox.oninput=()=>{readVersion++;el('memoryImportName').textContent='手动输入';readSource()};
+el('personalOnly').onchange=()=>readSource(sourceFormat);
+speaker.onchange=selectSpeaker;
+localDraft.onclick=()=>reviewDraft(preview.querySelector('pre').textContent);
+el('importStop').onclick=()=>operation?.abort();
+build.onclick=buildImportedMemory;
 el('choice').onchange=()=>{el('key').value='';syncProviderUI()};
 el('settings').onclick=()=>{
   syncProviderUI();

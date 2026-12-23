@@ -105,6 +105,46 @@ if(t==='chat'&&(name||width===320)){
  await page.locator('#memoryList li').scrollIntoViewIfNeeded();
  assert(await page.locator('#historyClose').evaluate(e=>e.getBoundingClientRect().bottom<=innerHeight));
  await page.click('#historyClose');
+ const calls=[],saved=[];
+ await page.route('**/chat/memory/import',r=>{
+   calls.push(r.request().postDataJSON());
+   return r.fulfill({json:{draft:'喜欢蓝色'}});
+ });
+ await page.route('**/chat/memory/confirm',r=>{
+   saved.push(r.request().postDataJSON());return r.fulfill({json:{id:'m_test'}});
+ });
+ await page.click('#historyBtn');
+ const pick=page.locator('#memoryImportFile'),build=page.locator('#memoryImportBuild');
+ await pick.setInputFiles({name:'介绍.txt',mimeType:'text/plain',buffer:Buffer.from('我喜欢蓝色。\n喜欢画画。')});
+ await page.click('#importLocal');
+ assert.equal(await page.inputValue('#importDraft'),'我喜欢蓝色。\n喜欢画画。');
+ assert.equal(calls.length,0);
+ await pick.setInputFiles({name:'聊天记录.json',mimeType:'application/json',buffer:Buffer.from(JSON.stringify([{role:'user',text:'蓝色'},{role:'assistant',content:'回复'}]))});
+ await page.waitForFunction(()=>document.querySelector('#importSpeaker').value==='user');
+ assert.equal(calls.length,0);
+ await build.click();await page.locator('#importDraft').waitFor();
+ assert.deepEqual(calls[0].messages,['蓝色']);
+ assert.equal(saved.length,0);
+ await page.fill('#importSource','昵称：测试\n爱好：画画');
+ await page.check('#personalOnly');await page.click('#importLocal');
+ assert.equal(await page.inputValue('#importDraft'),'昵称：测试\n爱好：画画');
+ await page.uncheck('#personalOnly');
+ await page.fill('#importSource','2026-12-01 10:00:00 甲(123)\n其他人\n2026-12-01 10:01:00 乙(456)\n自己的话');
+ await page.selectOption('#importSpeaker','乙(456)');
+ assert.equal(await page.textContent('#importPreview pre'),'自己的话');
+ await page.fill('#importSource','甲：其他人\n乙：'+'喜欢'.repeat(4500)+'\n甲：排除');
+ assert(await build.isDisabled());
+ await page.selectOption('#importSpeaker','乙');
+ await build.click();await page.locator('#importDraft').waitFor();
+ assert(calls.length>2);
+ assert(calls.every(c=>Buffer.byteLength(JSON.stringify(c))<=16384));
+ assert.equal(calls.slice(1).flatMap(c=>c.messages).join(''),'喜欢'.repeat(4500));
+ assert.equal(calls.at(-1).draft,'喜欢蓝色');
+ await page.fill('#importDraft','喜欢浅蓝色');await page.click('#importSave');
+ await page.waitForSelector('#memoryImportStatus[data-success]');
+ assert.deepEqual(saved,[{text:'喜欢浅蓝色'}]);
+ assert(await page.locator('#historyDialog .dlg-body').evaluate(e=>e.scrollWidth<=e.clientWidth+1),'导入区域横向溢出');
+ await page.click('#historyClose');
  await page.selectOption('#outfit',{index:1});await page.waitForFunction(()=>!document.querySelector('#outfit').disabled);assert.equal(await page.locator('#outfit').inputValue(),opts[1].模型配置);console.log('换装',await page.locator('#outfit').inputValue(),await page.locator('#stageMessage').innerText())}
 }console.log(errors);assert.deepEqual(errors,[]);
 }finally{await browser.close()}})().catch(e=>{console.error(e);process.exitCode=1})

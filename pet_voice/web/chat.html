@@ -114,6 +114,30 @@
     <button type="button" class="dlg-close" aria-label="关闭">×</button>
   </div>
   <div class="dlg-body">
+    <h3 class="option-title import-title">让吹雪了解我</h3>
+    <div class="set-card memory-import">
+      <p class="import-note">粘贴个人介绍或聊天记录，也可以选择文件。群聊请用「昵称：发言」或 QQ 时间戳格式。</p>
+      <input type="file" id="memoryImportFile" accept=".json,.jsonl,.txt,.md,application/json,text/plain,text/markdown" hidden>
+      <div class="import-actions">
+        <button type="button" id="memoryImportPick" class="btn-outline">选择文件</button>
+        <span id="memoryImportName" class="import-name">尚未选择文件</span>
+      </div>
+      <textarea id="importSource" rows="3" aria-label="个人介绍或聊天记录" placeholder="我喜欢……也可以直接粘贴聊天记录"></textarea>
+      <label id="personalRow"><input type="checkbox" id="personalOnly">全文都是我的个人介绍</label>
+      <label id="speakerRow" hidden>哪位是你？<select id="importSpeaker"></select></label>
+      <details id="importPreview" hidden><summary>核对将发送的内容</summary><pre></pre></details>
+      <p id="memoryImportStatus" class="import-status" role="status">支持 JSON、JSONL、TXT 和 Markdown。</p>
+      <div class="import-actions">
+        <button type="button" id="memoryImportBuild" class="btn-primary" disabled>云端提炼</button>
+        <button type="button" id="importLocal" class="btn-outline" hidden>直接用原文</button>
+        <button type="button" id="importStop" class="btn-outline" hidden>停止</button>
+      </div>
+      <div id="importReview" hidden>
+        <label>确认吹雪要记住的内容（可修改）<textarea id="importDraft" rows="5"></textarea></label>
+        <p class="import-note">保存到本机后，后续云端聊天会参考这条记忆。</p>
+        <button type="button" class="btn-primary" id="importSave">保存到长期记忆</button>
+      </div>
+    </div>
     <h3 class="option-title chat-title">历史对话</h3>
     <ul id="historyList"></ul>
     <p id="historyEmpty" hidden>暂无保存的历史对话。</p>

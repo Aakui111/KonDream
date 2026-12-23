@@ -1172,6 +1172,7 @@ dialog form {
 .voice-title { --section-icon:url('/theme/game/icon_mic.png'); }
 .sound-title { --section-icon:url('/theme/game/icon_volume.png'); }
 .memory-title { --section-icon:url('/theme/game/icon_star.png'); }
+.import-title { --section-icon:url('/theme/game/icon_open_book.png'); }
 .set-card .option-row { flex-direction:row; align-items:center; justify-content:space-between; }
 .option-row select { width:72%; min-width:0; }
 .set-card label + label { margin-top:10px; padding-top:10px; border-top:1px solid #e4edf7; }
@@ -1184,6 +1185,21 @@ dialog form {
 #memory { flex:1 1 180px; color:#596584; }
 #historyList:empty, #memoryList:empty { display:none; }
 #memoryList li span { min-width:0; overflow-wrap:anywhere; }
+#personalRow { flex-direction:row; align-items:center; cursor:pointer; }
+.memory-import [hidden] { display:none; }
+.memory-import textarea { width:100%; resize:vertical; padding:9px; border:1px solid #c6e4f4; border-radius:12px; background:#f8fcff; color:var(--ink-deep); font-size:13px; line-height:1.5; font-family:inherit; }
+.memory-import details { font-size:13px; color:#117ba8; cursor:pointer; }
+.memory-import pre { max-height:150px; overflow:auto; white-space:pre-wrap; overflow-wrap:anywhere; color:var(--ink); }
+#importReview .import-note { margin:8px 0; }
+.memory-import { flex:none; display:flex; flex-direction:column; gap:9px; }
+.import-note, .import-status { margin:0; color:#596584; font-size:12px; line-height:1.5; }
+.import-actions { display:flex; align-items:center; gap:10px; min-width:0; }
+.import-actions .btn-outline { flex-shrink:0; }
+.import-name { min-width:0; overflow-wrap:anywhere; color:#34436a; font-size:12px; }
+#memoryImportBuild { align-self:flex-start; min-width:150px; }
+#memoryImportBuild:disabled { opacity:.5; cursor:not-allowed; filter:none; transform:none; }
+#memoryImportStatus[data-error="true"] { color:#b43e63; }
+#memoryImportStatus[data-success="true"] { color:#19885d; }
 #historyList li:has(.active) { box-shadow:inset 0 0 0 2px #65cfee; background:#f2fcff; }
 #historyList li:has(.hist-open:hover) { background:#edfbff; }
 .hist-open strong { max-width:100%; }
@@ -1197,6 +1213,8 @@ dialog form {
   .option-row select { width:100%; font-size:12.5px; padding-inline:8px; }
   .set-card input[type=password] { font-size:12px; }
   .dlg-wave { padding-inline:15px; }
+  .import-actions { align-items:stretch; flex-direction:column; }
+  #memoryImportBuild { width:100%; }
 }
 
 #historyList,

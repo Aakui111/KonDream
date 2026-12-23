@@ -1,8 +1,12 @@
 import json,unittest,httpx
 from unittest.mock import patch
+from tempfile import TemporaryDirectory
+from pathlib import Path
+from . import memory_store
+from .chat import MemoryDraft, memory_confirm
 from types import SimpleNamespace
 from fastapi import HTTPException
-from .chat import parse_gemini_reply,parse_reply,send,Chat
+from .chat import parse_gemini_reply,parse_reply,send,Chat,MemoryImport,memory_import
 
 def gemini_result(content,reason="STOP"):
     return httpx.Response(200,json={"candidates":[{"finishReason":reason,"content":{"parts":[{"text":content}]}}]})
@@ -11,6 +15,34 @@ def result(content,reason="stop"):
     return httpx.Response(200,json={"choices":[{"finish_reason":reason,"message":{"content":content}}]})
 
 class ReplyTests(unittest.IsolatedAsyncioTestCase):
+    def setUp(self):
+        root = Path(self.enterContext(TemporaryDirectory()))
+        self.enterContext(patch.object(memory_store, 'STORE_PATH', root/'memory.json'))
+        self.enterContext(patch.object(memory_store, '_LEGACY_PATH', root/'old.json'))
+        self.enterContext(patch.dict('os.environ', {'GEMINI_API_KEY':'','DEEPSEEK_API_KEY':''}))
+        self.enterContext(patch('pet_voice.chat.load_key', return_value=''))
+
+    async def test_memory_import(self):
+        req = SimpleNamespace(headers={'x-deepseek-key':'test','x-gemini-key':'test'})
+        with patch.object(httpx.AsyncClient,'post',side_effect=[result('喜欢蓝色'),gemini_result('NONE')]) as api:
+            first = await memory_import(MemoryImport(messages=['我喜欢蓝色']),req)
+            second = await memory_import(MemoryImport(model='gemini-3.5-flash-lite',messages=['你好'],**first),req)
+            self.assertIn('喜欢蓝色',api.call_args.kwargs['json']['contents'][0]['parts'][0]['text'])
+            self.assertEqual(second,{'draft':'喜欢蓝色'})
+        self.assertEqual(memory_store.list_memories(),[])
+        draft = MemoryDraft(text='喜欢蓝色'*100)
+        entry = await memory_confirm(draft)
+        self.assertEqual(entry['text'],draft.text)
+        with self.assertRaises(HTTPException):
+            await memory_confirm(draft)
+        for i in range(39):
+            memory_store.add_memory('chat',str(i),i)
+        self.assertIn(draft.text,memory_store.memory_prompt_block())
+        with self.assertRaises(HTTPException):
+            await memory_confirm(MemoryDraft(text='另一条'))
+        self.assertTrue(memory_store.delete_memory(entry['id']))
+        self.assertNotIn(draft.text,memory_store.memory_prompt_block())
+
     async def test_recover_missing_japanese(self):
         req = SimpleNamespace(headers={"x-deepseek-key":"test"})
         data = Chat(language="zh_ja", messages=["也许吧", "我挺好奇的。", "哦对了"])
