@@ -152,7 +152,7 @@ main:not(.booting) #bootScreen {
   background: transparent;
 }
 
-/* Authentic top-left sky-blue curved wave header from in-game recordings */
+/* Keep the nameplate and its texture inside one continuous curve. */
 .game-header {
   position: absolute;
   top: 0;
@@ -164,21 +164,11 @@ main:not(.booting) #bootScreen {
   min-width: 280px;
   padding: 13px 44px 18px 20px;
   background: linear-gradient(120deg, #1cbff5 0%, #3fd0fb 58%, #67dffe 100%);
-  border-radius: 0 0 58px 0 / 0 0 38px 0;
+  border-bottom-right-radius: 78px 100%;
+  overflow: hidden;
   box-shadow:
     0 6px 18px rgba(34, 150, 210, 0.28),
     inset 0 -3px 0 rgba(255, 255, 255, 0.34);
-  pointer-events: none;
-}
-
-.game-header::after {
-  content: "";
-  position: absolute;
-  right: -26px;
-  top: 0;
-  width: 58px;
-  height: 62%;
-  background: radial-gradient(circle at 100% 100%, transparent 56%, rgba(103, 223, 254, 0.92) 58%);
   pointer-events: none;
 }
 
@@ -1227,7 +1217,7 @@ main {
   background: linear-gradient(180deg, transparent, rgba(26, 48, 96, .28));
 }
 .game-header {
-  min-width: 330px;
+  min-width: 286px;
   padding: 15px 56px 21px 26px;
   background: linear-gradient(130deg, rgba(27, 184, 236, .98), rgba(80, 210, 249, .9));
   box-shadow: 0 8px 22px rgba(25, 129, 183, .25), inset 0 -3px 0 rgba(255,255,255,.32);
@@ -1235,7 +1225,7 @@ main {
 .game-header::before {
   content: "";
   position: absolute;
-  inset: 0 26px 0 0;
+  inset: 0;
   background: url('/theme/game/wave_2_wide.png') left bottom / auto 84px repeat-x;
   opacity: .26;
 }
@@ -1274,7 +1264,7 @@ dialog { background:#f5fbfe; }
 @media(max-width:680px){
   #stage{flex:0 0 44dvh;min-height:252px}
   .chat{flex:1 0 56dvh;min-height:370px;padding-block:5px 9px}
-  .game-header{min-width:0;padding:4px 30px 6px 10px;gap:6px}
+  .game-header{min-width:0;padding:4px 34px 6px 10px;gap:6px;border-bottom-right-radius:40px 100%}
   .game-emblem{width:30px;height:30px}.game-sub{font-size:10px}.game-name{font-size:15px}
   #avatar{touch-action:pan-y!important}
   .bar{padding:8px}.binder-content>header{padding-block:6px}
