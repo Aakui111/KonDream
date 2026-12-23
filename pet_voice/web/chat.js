@@ -598,6 +598,13 @@ dialog.querySelector('form').onsubmit=async e=>{
   }
 };
 el('message').onkeydown=e=>{if(e.key==='Enter'&&!e.shiftKey&&!e.isComposing){e.preventDefault();send()}};
+const keychain=document.querySelector('.binder-keychain');
+if(keychain){
+  const jiggle=()=>{keychain.classList.remove('is-jiggling');void keychain.offsetWidth;keychain.classList.add('is-jiggling');window.uiSfx?.play('binder')};
+  keychain.onclick=jiggle;
+  keychain.onkeydown=e=>{if(e.key==='Enter'||e.key===' '){e.preventDefault();jiggle()}};
+  keychain.onanimationend=e=>{if(e.animationName==='strap-jiggle')keychain.classList.remove('is-jiggling')};
+}
 el('send').onclick=send;el('clear').onclick=()=>reset(true);el('stop').onclick=()=>{window.uiSfx?.play('back');stop()};el('notice').onclick=()=>notice('');
 window.addEventListener('pagehide',()=>{stop();el('key').value=''});
 reset();

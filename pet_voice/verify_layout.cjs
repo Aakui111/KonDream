@@ -18,8 +18,38 @@ await page.route('**/avatar/**',r=>{let f=decodeURIComponent(new URL(r.request()
 for(let t of ['chat','studio']){
 await page.setViewportSize({width:1440,height:900});await page.goto('http://127.0.0.1:18989/'+(t==='chat'?'':'studio'));
 if(t==='chat'){await page.waitForFunction(()=>!document.querySelector('main').classList.contains('booting')&&!document.querySelector('#stageMessage').textContent,null,{timeout:18000});for(const selector of ['.stage-hud-left','.stage-memory-tag','.stage-sig','.stage-bottom-nav','#focusChat'])assert.equal(await page.locator(selector).count(),0,selector)}
+if(t==='chat'){
+ const keychain=page.locator('.binder-keychain');
+ assert.equal(await keychain.getAttribute('role'),'button');
+ assert.equal(await keychain.getAttribute('tabindex'),'0');
+ for(const key of ['Enter','Space']){
+   await keychain.press(key);
+   assert.equal(await keychain.evaluate(e=>getComputedStyle(e).animationName),'strap-jiggle');
+   await page.waitForFunction(()=>getComputedStyle(document.querySelector('.binder-keychain')).animationName==='strap-sway');
+ }
+ await keychain.blur();
+}
 for(let [width,height,name] of [[1440,900,'wide'],[1024,700],[768,640],[390,820,'narrow'],[320,660]]){
 await page.setViewportSize({width,height});await page.waitForTimeout(400);const overflow=await page.evaluate(()=>Array.from(document.querySelectorAll('main,.binder-tabs,.binder-content,.bar,body,header,.edit,.monitor,.clips')).filter(a=>a.scrollWidth>a.clientWidth+1).map(a=>[a.className,a.scrollWidth-a.clientWidth]));assert.deepEqual(overflow,[],t+width);console.log(t,width);
+if(t==='chat'){
+ const charm=page.locator('.kc-charm'),strap=page.locator('.binder-keychain');
+ const box=await charm.boundingBox();
+ assert(box.x>=0 && box.x+box.width<=width,'挂饰被裁切 '+width);
+ const clickCharm=async()=>{
+   const {x,y,width:w,height:h}=await charm.boundingBox();
+   await page.mouse.click(x+w/2,y+h/2);
+ };
+ await clickCharm();
+ assert.equal(await strap.evaluate(e=>getComputedStyle(e).animationName),'strap-jiggle');
+ if(name){
+   const first=await strap.evaluateHandle(e=>e.getAnimations()[0]);
+   await clickCharm();
+   assert(await strap.evaluate((e,old)=>e.getAnimations()[0]!==old && getComputedStyle(e).animationName==='strap-jiggle',first));
+   await first.dispose();
+ }
+ await page.waitForFunction(()=>getComputedStyle(document.querySelector('.binder-keychain')).animationName==='strap-sway');
+ await strap.blur();
+}
 if(name)await page.screenshot({path:'outputs/界面改版/'+t+'-'+name+'.png',fullPage:t==='studio'});
 if(t==='chat'&&name){await page.locator('#message').focus();assert(await page.locator('#message').evaluate(e=>e===document.activeElement));for(let id of ['settings','historyBtn']){await page.click('#'+id);await page.waitForSelector('dialog[open]');await page.keyboard.press('Escape')}await page.evaluate(()=>document.querySelector('main').scrollTop=0)}
 }if(t==='chat'){await page.selectOption('#outfit',{index:1});await page.waitForFunction(()=>!document.querySelector('#outfit').disabled);assert.equal(await page.locator('#outfit').inputValue(),opts[1].模型配置);console.log('换装',await page.locator('#outfit').inputValue(),await page.locator('#stageMessage').innerText())}

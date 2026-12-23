@@ -28,6 +28,7 @@ const {chromium}=require('playwright'),assert=require('node:assert/strict'),path
  await check(()=>page.keyboard.press('Escape'),98,102);
  await check(()=>page.click('#historyBtn'),353,357);
  await check(()=>page.click('#historyClose'),98,102);
+ await check(()=>page.click('.binder-keychain',{force:true}),353,357);
  await check(()=>page.uncheck('#jp'),68,72);
  await check(()=>page.evaluate(()=>window.uiSfx.play('back')),188,192);
  await page.fill('#message','你好');await check(()=>page.press('#message','Enter'),68,72);
