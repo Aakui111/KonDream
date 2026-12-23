@@ -2,7 +2,7 @@
 
 **KonDream** 是一款基于 **Live2D** 与本地 **Irodori-TTS**（白上吹雪微调语音模型）的 Windows 桌面宠物应用，结合云端对话大模型（中文回复 + 纯日语同步配音）与定制化 UI（参考 *hololive Dreams* 风格），提供开箱即用的独立桌面窗口体验。
 
-> 当前已存档版本：`v0.0.2`（`KonDream-Lite` 便携版，后续开发按增量补丁更新）
+> 当前已存档版本：`v0.0.3`（`KonDream-Lite` 便携版，后续开发按增量补丁更新）
 
 ---
 
@@ -29,6 +29,7 @@
 - **聊天历史与长期记忆**：
   - 历史对话本地持久化（`~/.kondream_history.json`），重启后可继续聊天；
   - 每满 **10 轮对话** 自动提炼摘要写入长期记忆库（`~/.kondream_memory.json`）。
+  - 「历史 → 让吹雪了解我」支持粘贴介绍或导入聊天文件。云端提炼可能计费，600 字以内可直接用原文，确认后保存，后续云端聊天会参考记忆。
 - **气泡即播**：点击任意宠物回复气泡即可重播对应日语语音；支持音量调节（0%–150%）。
 
 ### 4. Live2D 交互与定制化 UI
@@ -114,10 +115,10 @@
 KonDream-Lite\runtime\python.exe -E -s -B -X utf8 desktop\patch_tool.py status
 
 # 生成增量补丁（内置 README.txt、校验与一键应用脚本）并自动存档新版本
-KonDream-Lite\runtime\python.exe -E -s -B -X utf8 desktop\patch_tool.py build --to v0.0.3 --note "更新说明"
+KonDream-Lite\runtime\python.exe -E -s -B -X utf8 desktop\patch_tool.py build --to v0.0.4 --note "更新说明"
 
 # 仅创建存档（不生成补丁）
-KonDream-Lite\runtime\python.exe -E -s -B -X utf8 desktop\patch_tool.py snapshot --version v0.0.3 --note "备注"
+KonDream-Lite\runtime\python.exe -E -s -B -X utf8 desktop\patch_tool.py snapshot --version v0.0.4 --note "备注"
 ```
 
 ---

@@ -52,6 +52,15 @@ if(t==='chat'){
 for(let [width,height,name] of [[1440,900,'wide'],[1024,700],[768,640],[390,820,'narrow'],[320,660]]){
 await page.setViewportSize({width,height});await page.waitForTimeout(400);const overflow=await page.evaluate(()=>Array.from(document.querySelectorAll('main,.binder-tabs,.binder-content,.bar,body,header,.edit,.monitor,.clips')).filter(a=>a.scrollWidth>a.clientWidth+1).map(a=>[a.className,a.scrollWidth-a.clientWidth]));assert.deepEqual(overflow,[],t+width);console.log(t,width);
 if(t==='chat'){
+ const overlap=await page.evaluate(()=>{
+   const canvas=document.querySelector('#avatar'),box=canvas.getBoundingClientRect();
+   const chat=document.querySelector('.chat'),log=document.querySelector('#log').getBoundingClientRect();
+   const x=log.left+10,y=log.top+10;
+   return [box.right>=log.right-1 && box.bottom>=log.bottom-1,
+     canvas.width>=box.width-1 && canvas.height>=box.height-1,
+     chat.contains(document.elementFromPoint(x,y))];
+ });
+ assert.deepEqual(overlap,[true,true,true],'Live2D 画布应延伸到聊天框后方，聊天框优先响应点击 '+width);
  const rightGap=await page.locator('.binder-tabs').evaluate(nav=>
    nav.getBoundingClientRect().right-parseFloat(getComputedStyle(nav).paddingRight)-nav.lastElementChild.getBoundingClientRect().right);
  assert(Math.abs(rightGap)<1,'页签应靠右 '+width);

@@ -159,7 +159,8 @@ main:not(.booting) #bootScreen {
 /* Left Live2D stage */
 #stage {
   position: relative;
-  overflow: hidden;
+  z-index: 0;
+  overflow: visible;
   background: transparent;
 }
 
@@ -1351,7 +1352,7 @@ main {
 #stage::after {
   content: "";
   position: absolute;
-  left: 0; right: 0; bottom: 0;
+  left: 0; bottom: 0; width: 100vw;
   height: 108px;
   z-index: 3;
   pointer-events: none;
@@ -1376,17 +1377,18 @@ main {
 .chat { padding:20px 20px 20px 30px; }
 /* Translucent cover, pale inner page and right-aligned tabs. */
 .binder-body {
-  background: #ebf7ff54;
+  background: #ebf7ff29;
   border-color: #ffffffab;
   box-shadow: 0 12px 28px #27346230, inset 0 0 0 2px #ffffff42;
-  backdrop-filter: blur(12px) saturate(.93);
+  -webkit-backdrop-filter: blur(4px) saturate(.95);
+  backdrop-filter: blur(4px) saturate(.95);
 }
 .binder-content {
   position: relative;
   margin: 9px 9px 9px 0;
   border: 2px solid #ffffffbd;
   border-radius: 20px;
-  background: linear-gradient(120deg,#ffffffcf,#f8f8ff80 64%,#fff7ee99);
+  background: linear-gradient(120deg,#ffffff56,#f8f8ff68 64%,#fff7ee78);
   box-shadow: 0 2px 8px #464b791a;
 }
 .binder-spine {
@@ -1489,6 +1491,7 @@ dialog { background:linear-gradient(#f2f5f9df,#eaf2f8f2),url('/theme/game/patter
   .binder-keychain{left:-39px;scale:.72}
   .game-header{min-width:0;padding:4px 34px 6px 10px;gap:6px;border-bottom-right-radius:40px 100%}
   .game-emblem{width:30px;height:30px}.game-sub{font-size:10px}.game-name{font-size:15px}
+  #stage::after{display:none}
   #avatar{touch-action:pan-y!important}
   .bar{padding:8px}.binder-content>header{padding-block:6px}
 }

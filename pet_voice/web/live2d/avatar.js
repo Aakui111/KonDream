@@ -1,6 +1,7 @@
 'use strict';
 (() => {
   const stage = document.getElementById('stage');
+  const chat = stage.parentElement.querySelector('.chat');
   const canvas = document.getElementById('avatar');
   const message = document.getElementById('stageMessage');
   const outfit = document.getElementById('outfit');
@@ -25,7 +26,7 @@
   }
 
   function updateLookTarget(e) {
-    const rect = canvas.getBoundingClientRect();
+    const rect = stage.getBoundingClientRect();
     if (!rect.width || !rect.height) return;
     // Anchor slightly above center near the character's head/eyes.
     const nx = ((e.clientX - rect.left) / rect.width - 0.5) * 2;
@@ -55,7 +56,7 @@
     const dist = Math.hypot(e.clientX - downX, e.clientY - downY);
     stopLooking();
     if (elapsed < 320 && dist < 10 && performance.now() - lastTapAt > 800 && model) {
-      const rect = canvas.getBoundingClientRect();
+      const rect = stage.getBoundingClientRect();
       if (rect.width && rect.height) {
         const nx = (e.clientX - rect.left) / rect.width;
         const ny = (e.clientY - rect.top) / rect.height;
@@ -154,7 +155,12 @@
   function layout() {
     const w = stage.clientWidth, h = stage.clientHeight;
     if (!w || !h) return;
-    app.renderer.resize(w, h);
+    // Draw under the binder, but keep framing and touch zones relative to the stage.
+    const drawWidth = stage.parentElement.clientWidth;
+    const drawHeight = Math.max(h, chat.offsetTop + chat.offsetHeight);
+    canvas.style.width = drawWidth + 'px';
+    canvas.style.height = drawHeight + 'px';
+    app.renderer.resize(drawWidth, drawHeight);
     if (!model) return;
     const {width, height} = model.internalModel;
     model.anchor.set(.5, 0);
@@ -237,7 +243,9 @@
     app = new PIXI.Application({view:canvas, backgroundAlpha:0, resolution:Math.min(devicePixelRatio, 2)});
     app.ticker.maxFPS = 50;
     app.ticker.add(() => model?.update(app.ticker.deltaMS));
-    new ResizeObserver(layout).observe(stage);
+    const observer = new ResizeObserver(layout);
+    observer.observe(stage);
+    observer.observe(chat);
     const options = await json('服装配置索引.json');
     outfit.replaceChildren(...options.map(item => new Option(item.服装, item.模型配置)));
     outfit.onchange = () => load(outfit.value);
