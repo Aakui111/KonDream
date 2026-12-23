@@ -344,6 +344,7 @@ main:not(.booting) #bootScreen {
 /* Protruding folder tabs on top of the binder */
 .binder-tabs {
   display: flex;
+  justify-content: flex-end;
   align-items: flex-end;
   gap: 6px;
   padding-left: 34px;
@@ -355,6 +356,7 @@ main:not(.booting) #bootScreen {
 
 .binder-tab {
   appearance: none;
+  text-align: center;
   border: 2px solid rgba(255, 255, 255, 0.9);
   border-bottom: 0;
   border-radius: 14px 14px 0 0;
@@ -1312,7 +1314,11 @@ dialog { background:#f5fbfe; }
 }
 
 @media(max-width:1100px){.wardrobe{left:10px}}
-@media(max-width:1000px){.binder-tabs{padding:0 5px 0 14px}.binder-tab,.binder-tab.active{min-width:0;flex:1;padding-inline:2px;white-space:nowrap}.chat{padding-inline:10px}}
+@media(max-width:1000px){
+  .binder-tabs{padding:0 5px 0 14px}
+  .binder-tab,.binder-tab.active{min-width:0;flex:0 1 82px;padding-inline:2px}
+  .chat{padding-inline:10px}
+}
 @media(max-width:900px) and (min-width:681px){.game-header{padding:10px 24px 14px 12px}}
 @media(max-width:680px){#stage{flex-basis:48dvh;min-height:280px}.chat{flex-basis:68dvh;min-height:410px}.game-header{padding:8px 20px 12px 10px}.wardrobe{max-width:52vw}#outfit{min-width:0}}
 @media(max-width:680px){

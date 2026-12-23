@@ -36,6 +36,9 @@ if(t==='chat'){
 for(let [width,height,name] of [[1440,900,'wide'],[1024,700],[768,640],[390,820,'narrow'],[320,660]]){
 await page.setViewportSize({width,height});await page.waitForTimeout(400);const overflow=await page.evaluate(()=>Array.from(document.querySelectorAll('main,.binder-tabs,.binder-content,.bar,body,header,.edit,.monitor,.clips')).filter(a=>a.scrollWidth>a.clientWidth+1).map(a=>[a.className,a.scrollWidth-a.clientWidth]));assert.deepEqual(overflow,[],t+width);console.log(t,width);
 if(t==='chat'){
+ const rightGap=await page.locator('.binder-tabs').evaluate(nav=>
+   nav.getBoundingClientRect().right-parseFloat(getComputedStyle(nav).paddingRight)-nav.lastElementChild.getBoundingClientRect().right);
+ assert(Math.abs(rightGap)<1,'页签应靠右 '+width);
  const charm=page.locator('.kc-charm'),strap=page.locator('.kc-strap');
  const ring=page.locator('.kc-ring'),anchor=await ring.boundingBox();
  const box=await charm.boundingBox();
