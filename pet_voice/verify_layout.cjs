@@ -1,0 +1,27 @@
+const {chromium}=require('playwright'),assert=require('node:assert/strict'),path=require('node:path');
+(async()=>{
+ const browser=await chromium.launch({channel:'msedge',headless:true,args:['--mute-audio','--enable-unsafe-swiftshader']});
+ try{
+ const page=await browser.newPage();page.setDefaultTimeout(8000);
+ const errors=[];page.on('pageerror',e=>errors.push(e.message));
+ await page.route('**/*',r=>{
+   const url=new URL(r.request().url()),p=url.pathname;
+   if(url.hostname!=='127.0.0.1')return r.abort();
+
+   if(p.startsWith('/chat/')||p.startsWith('/v1/')||p==='/health')return r.fulfill({json:{items:[],configured:true,status:'idle',reply:'测试'}});
+   return r.fulfill({path:path.join(__dirname,'web',p==='/'?'chat.html':p==='/studio'?'index.html':p)});
+ });
+const fs=require('fs');
+const opts=fs.readdirSync('live2d/models',{recursive:true}).filter(f=>f.endsWith('.model3.json')).sort((a,b)=>path.basename(a).localeCompare(path.basename(b))).map((f,i)=>({服装:['默认','浓香金桂','梦幻之露','1UP运动风情'][i],模型配置:'models/'+f.replaceAll('\\','/')}));
+await page.route('**/live2d/**',r=>r.fulfill({path:path.join(__dirname,'web',new URL(r.request().url()).pathname)}));
+await page.route('**/avatar/**',r=>{let f=decodeURIComponent(new URL(r.request().url()).pathname.slice(8));return f.endsWith('索引.json')?r.fulfill({json:opts}):r.fulfill({path:path.resolve('live2d',f)})});
+for(let t of ['chat','studio']){
+await page.setViewportSize({width:1440,height:900});await page.goto('http://127.0.0.1:18989/'+(t==='chat'?'':'studio'));
+if(t==='chat'){await page.waitForFunction(()=>!document.querySelector('main').classList.contains('booting')&&!document.querySelector('#stageMessage').textContent,null,{timeout:18000});console.log(await page.locator('#outfitCount').innerText())}
+for(let [width,height,name] of [[1440,900,'wide'],[1024,700],[768,640],[390,820,'narrow'],[320,660]]){
+await page.setViewportSize({width,height});await page.waitForTimeout(400);const overflow=await page.evaluate(()=>Array.from(document.querySelectorAll('main,.binder-tabs,.binder-content,.bar,body,header,.edit,.monitor,.clips')).filter(a=>a.scrollWidth>a.clientWidth+1).map(a=>[a.className,a.scrollWidth-a.clientWidth]));assert.deepEqual(overflow,[],t+width);console.log(t,width);
+if(name)await page.screenshot({path:'outputs/界面改版/'+t+'-'+name+'.png',fullPage:t==='studio'});
+if(t==='chat'&&name){await page.click('#focusChat');assert(await page.locator('#message').evaluate(e=>e===document.activeElement));for(let id of ['settings','historyBtn']){await page.click('#'+id);await page.waitForSelector('dialog[open]');await page.keyboard.press('Escape')}await page.evaluate(()=>document.querySelector('main').scrollTop=0)}
+}if(t==='chat'){await page.selectOption('#outfit',{index:1});await page.waitForFunction(()=>!document.querySelector('#outfit').disabled);assert.equal(await page.locator('#outfit').inputValue(),opts[1].模型配置);console.log('换装',await page.locator('#outfit').inputValue(),await page.locator('#stageMessage').innerText());await page.evaluate(()=>renderConversation({id:'demo',messages:[{role:'pet',text:'测试',speech:'はい'}]}));assert.equal(await page.locator('#voiceCount').innerText(),'1');assert.equal(await page.locator('#roundCount').innerText(),'1')}
+}console.log(errors);assert.deepEqual(errors,[]);
+}finally{await browser.close()}})().catch(e=>{console.error(e);process.exitCode=1})

@@ -1,0 +1,438 @@
+"""Incremental patch and snapshot manager for KonDream-Lite.
+
+Commands:
+  python desktop/patch_tool.py snapshot --version v0.0.1 [--note "..."]
+  python desktop/patch_tool.py status [--base v0.0.1]
+  python desktop/patch_tool.py build --to v0.0.2 [--from v0.0.1] [--note "..."]
+"""
+
+from __future__ import annotations
+
+import argparse
+import datetime as dt
+import hashlib
+import json
+import sys
+import zipfile
+from pathlib import Path
+
+ROOT = Path(__file__).resolve().parents[1]
+DEFAULT_TARGET = ROOT / "KonDream-Lite"
+PATCH_DIR = ROOT / "patches"
+MANIFEST_DIR = PATCH_DIR / "manifests"
+ARCHIVE_DIR = PATCH_DIR / "archives"
+LATEST_FILE = PATCH_DIR / "latest.json"
+
+EXCLUDE_DIRS = {"__pycache__"}
+EXCLUDE_SUFFIXES = {".pyc", ".pyo"}
+EXCLUDE_REL_PATHS = {
+    "check.txt",
+    "KonDream.error.txt",
+    ".patch_version",
+    "app/outputs/rust_tts_server.log",
+    "app/outputs/fubuki_rust_lora_3000_merged/Irodori-TTS-v5-Small/model.safetensors",
+    "app/outputs/fubuki_rust_lora_3000_merged/Irodori-TTS-v5-Small/KonDream.partial",
+}
+
+APPLY_PATCH_PY = r'''"""Apply a KonDream-Lite incremental patch zip safely with SHA-256 verification."""
+
+from __future__ import annotations
+
+import ctypes
+import hashlib
+import json
+import shutil
+import subprocess
+import sys
+from pathlib import Path
+
+PATCH_ROOT = Path(__file__).resolve().parent
+
+
+def sha256_file(path: Path) -> str:
+    h = hashlib.sha256()
+    with path.open("rb") as f:
+        for chunk in iter(lambda: f.read(1024 * 1024), b""):
+            h.update(chunk)
+    return h.hexdigest()
+
+
+def is_kondream_running() -> bool:
+    try:
+        out = subprocess.check_output(
+            ["tasklist", "/FI", "IMAGENAME eq KonDream.exe", "/NH"],
+            text=True,
+            errors="replace",
+            creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0),
+        )
+        return "kondream.exe" in out.lower()
+    except Exception:
+        return False
+
+
+def find_target_dir(explicit: str | None) -> Path:
+    if explicit:
+        return Path(explicit).resolve()
+    candidates = [
+        PATCH_ROOT,
+        PATCH_ROOT.parent,
+        PATCH_ROOT.parent / "KonDream-Lite",
+    ]
+    for cand in candidates:
+        if (cand / "KonDream.exe").is_file() and (cand / "app").is_dir():
+            return cand.resolve()
+    raise FileNotFoundError("未找到 KonDream-Lite 目录。请将本补丁解压到 KonDream-Lite 文件夹内再运行，或手动传入目录路径。")
+
+
+def main() -> int:
+    target = find_target_dir(sys.argv[1] if len(sys.argv) > 1 else None)
+    manifest_path = PATCH_ROOT / "patch.json"
+    if not manifest_path.is_file():
+        print("ERROR: 缺少 patch.json")
+        return 1
+
+    if is_kondream_running():
+        print("ERROR: 检测到 KonDream.exe 正在运行，请先关闭软件再应用补丁。")
+        return 1
+
+    meta = json.loads(manifest_path.read_text(encoding="utf-8"))
+    print(f"目标目录: {target}")
+    print(f"应用补丁: {meta['from_version']} -> {meta['to_version']}")
+    if meta.get("note"):
+        print(f"更新说明: {meta['note']}")
+
+    payload_dir = PATCH_ROOT / "payload"
+
+    for rel, info in meta.get("added", {}).items():
+        src = payload_dir / rel
+        if not src.is_file():
+            raise FileNotFoundError(f"补丁缺少文件: {rel}")
+        if sha256_file(src) != info["sha256"]:
+            raise ValueError(f"补丁文件校验失败: {rel}")
+
+    for rel, info in meta.get("modified", {}).items():
+        src = payload_dir / rel
+        if not src.is_file():
+            raise FileNotFoundError(f"补丁缺少文件: {rel}")
+        if sha256_file(src) != info["sha256"]:
+            raise ValueError(f"补丁文件校验失败: {rel}")
+
+    # Copy added and modified files
+    count = 0
+    for section in ("added", "modified"):
+        for rel, info in meta.get(section, {}).items():
+            src = payload_dir / rel
+            dst = target / rel
+            dst.parent.mkdir(parents=True, exist_ok=True)
+            shutil.copy2(src, dst)
+            if sha256_file(dst) != info["sha256"]:
+                raise ValueError(f"写入后校验失败: {rel}")
+            count += 1
+            print(f"  [{'ADD' if section == 'added' else 'UPD'}] {rel}")
+
+    # Delete removed files
+    deleted = 0
+    for rel in meta.get("deleted", []):
+        dst = target / rel
+        if dst.is_file():
+            dst.unlink()
+            deleted += 1
+            print(f"  [DEL] {rel}")
+
+    (target / ".patch_version").write_text(
+        json.dumps(
+            {
+                "version": meta["to_version"],
+                "from_version": meta["from_version"],
+                "applied_at": meta["created_at"],
+                "note": meta.get("note", ""),
+            },
+            ensure_ascii=False,
+            indent=2,
+        ),
+        encoding="utf-8",
+    )
+    print(f"完成！已更新 {count} 个文件，删除 {deleted} 个文件。当前版本：{meta['to_version']}")
+    return 0
+
+
+if __name__ == "__main__":
+    try:
+        code = main()
+    except Exception as exc:
+        print(f"ERROR: {exc}")
+        code = 1
+    if "--no-pause" not in sys.argv:
+        try:
+            input("按回车键退出...")
+        except EOFError:
+            pass
+    raise SystemExit(code)
+'''
+
+APPLY_PATCH_CMD = """@echo off
+chcp 65001 >nul
+setlocal
+set "PATCH_DIR=%~dp0"
+if exist "%PATCH_DIR%runtime\\python.exe" (
+    "%PATCH_DIR%runtime\\python.exe" -E -s -B -X utf8 "%PATCH_DIR%apply_patch.py" "%PATCH_DIR%."
+) else if exist "%PATCH_DIR%..\\runtime\\python.exe" (
+    "%PATCH_DIR%..\\runtime\\python.exe" -E -s -B -X utf8 "%PATCH_DIR%apply_patch.py" "%PATCH_DIR%.."
+) else if exist "%PATCH_DIR%..\\KonDream-Lite\\runtime\\python.exe" (
+    "%PATCH_DIR%..\\KonDream-Lite\\runtime\\python.exe" -E -s -B -X utf8 "%PATCH_DIR%apply_patch.py" "%PATCH_DIR%..\\KonDream-Lite"
+) else (
+    python "%PATCH_DIR%apply_patch.py" %*
+)
+"""
+
+
+def sha256_file(path: Path) -> str:
+    h = hashlib.sha256()
+    with path.open("rb") as f:
+        for chunk in iter(lambda: f.read(1024 * 1024), b""):
+            h.update(chunk)
+    return h.hexdigest()
+
+
+def should_exclude(rel_posix: str, path: Path) -> bool:
+    if rel_posix in EXCLUDE_REL_PATHS:
+        return True
+    if any(part in EXCLUDE_DIRS for part in path.parts):
+        return True
+    if path.suffix.lower() in EXCLUDE_SUFFIXES:
+        return True
+    return False
+
+
+def scan_dir(base: Path) -> dict[str, dict[str, object]]:
+    files: dict[str, dict[str, object]] = {}
+    for item in sorted(base.rglob("*")):
+        if not item.is_file():
+            continue
+        rel_posix = item.relative_to(base).as_posix()
+        if should_exclude(rel_posix, item.relative_to(base)):
+            continue
+        st = item.stat()
+        files[rel_posix] = {
+            "size": st.st_size,
+            "sha256": sha256_file(item),
+        }
+    return files
+
+
+def archive_source(version: str) -> Path:
+    ARCHIVE_DIR.mkdir(parents=True, exist_ok=True)
+    out = ARCHIVE_DIR / f"{version}-source.zip"
+    include_roots = [
+        ROOT / "desktop",
+        ROOT / "pet_voice",
+        ROOT / "tools",
+    ]
+    with zipfile.ZipFile(out, "w", compression=zipfile.ZIP_DEFLATED, compresslevel=6) as zf:
+        for root_dir in include_roots:
+            if not root_dir.is_dir():
+                continue
+            for item in sorted(root_dir.rglob("*")):
+                if not item.is_file():
+                    continue
+                rel = item.relative_to(ROOT)
+                if any(part in EXCLUDE_DIRS for part in rel.parts):
+                    continue
+                if "rust_runtime" in rel.parts:
+                    continue
+                if item.suffix.lower() in EXCLUDE_SUFFIXES or item.suffix.lower() == ".o":
+                    continue
+                zf.write(item, rel.as_posix())
+        # Also include top-level markdown/cmd docs
+        for top in sorted(ROOT.glob("*")):
+            if top.is_file() and top.suffix.lower() in {".md", ".cmd"}:
+                zf.write(top, top.name)
+    return out
+
+
+def save_snapshot(version: str, target: Path, note: str) -> Path:
+    MANIFEST_DIR.mkdir(parents=True, exist_ok=True)
+    files = scan_dir(target)
+    total_bytes = sum(int(v["size"]) for v in files.values())
+    now = dt.datetime.now().astimezone().isoformat(timespec="seconds")
+    src_zip = archive_source(version)
+    manifest = {
+        "version": version,
+        "created_at": now,
+        "note": note,
+        "target_dir": str(target),
+        "total_files": len(files),
+        "total_bytes": total_bytes,
+        "source_archive": str(src_zip.relative_to(ROOT).as_posix()),
+        "files": files,
+    }
+    manifest_path = MANIFEST_DIR / f"{version}.json"
+    manifest_path.write_text(json.dumps(manifest, ensure_ascii=False, indent=2), encoding="utf-8")
+    LATEST_FILE.write_text(
+        json.dumps(
+            {
+                "version": version,
+                "created_at": now,
+                "note": note,
+                "manifest": str(manifest_path.relative_to(ROOT).as_posix()),
+                "source_archive": str(src_zip.relative_to(ROOT).as_posix()),
+            },
+            ensure_ascii=False,
+            indent=2,
+        ),
+        encoding="utf-8",
+    )
+    return manifest_path
+
+
+def load_manifest(version: str | None) -> dict:
+    if version is None:
+        if not LATEST_FILE.is_file():
+            raise FileNotFoundError("尚未建立基准存档，请先运行 snapshot。")
+        version = json.loads(LATEST_FILE.read_text(encoding="utf-8"))["version"]
+    path = MANIFEST_DIR / f"{version}.json"
+    if not path.is_file():
+        raise FileNotFoundError(f"找不到存档清单: {path}")
+    return json.loads(path.read_text(encoding="utf-8"))
+
+
+def compute_diff(base_files: dict, cur_files: dict):
+    added = {k: cur_files[k] for k in sorted(cur_files) if k not in base_files}
+    modified = {
+        k: cur_files[k]
+        for k in sorted(cur_files)
+        if k in base_files and cur_files[k]["sha256"] != base_files[k]["sha256"]
+    }
+    deleted = sorted(k for k in base_files if k not in cur_files)
+    return added, modified, deleted
+
+
+def cmd_snapshot(args) -> int:
+    target = Path(args.target).resolve()
+    if not target.is_dir():
+        raise FileNotFoundError(f"目标目录不存在: {target}")
+    path = save_snapshot(args.version, target, args.note)
+    meta = json.loads(path.read_text(encoding="utf-8"))
+    print(f"SNAPSHOT OK: {args.version}")
+    print(f"  manifest: {path}")
+    print(f"  source:   {ROOT / meta['source_archive']}")
+    print(f"  files:    {meta['total_files']} ({meta['total_bytes'] / (1024**3):.2f} GiB)")
+    return 0
+
+
+def cmd_status(args) -> int:
+    target = Path(args.target).resolve()
+    base = load_manifest(args.base)
+    cur_files = scan_dir(target)
+    added, modified, deleted = compute_diff(base["files"], cur_files)
+    print(f"Base: {base['version']} ({base['created_at']})")
+    print(f"Added: {len(added)}, Modified: {len(modified)}, Deleted: {len(deleted)}")
+    for k in added:
+        print(f"  [ADD] {k}")
+    for k in modified:
+        print(f"  [UPD] {k}")
+    for k in deleted:
+        print(f"  [DEL] {k}")
+    return 0
+
+
+def cmd_build(args) -> int:
+    target = Path(args.target).resolve()
+    base = load_manifest(args.from_version)
+    from_ver = base["version"]
+    to_ver = args.to_version
+    cur_files = scan_dir(target)
+    added, modified, deleted = compute_diff(base["files"], cur_files)
+
+    if not added and not modified and not deleted:
+        print(f"无改动（与 {from_ver} 完全一致），未生成补丁。")
+        return 0
+
+    now = dt.datetime.now().astimezone().isoformat(timespec="seconds")
+    patch_name = f"KonDream-Lite-patch-{from_ver}-to-{to_ver}.zip"
+    patch_path = PATCH_DIR / patch_name
+    patch_meta = {
+        "from_version": from_ver,
+        "to_version": to_ver,
+        "created_at": now,
+        "note": args.note,
+        "added": added,
+        "modified": modified,
+        "deleted": deleted,
+    }
+
+    readme_lines = [
+        f"KonDream-Lite 更新补丁 ({from_ver} -> {to_ver})",
+        "=" * 48,
+        f"生成时间：{now}",
+        "",
+        "【更新内容】",
+        args.note.strip() if args.note and args.note.strip() else "（未填写更新说明）",
+        "",
+        "【安装方法】",
+        "1. 先完全关闭正在运行的 KonDream.exe。",
+        "2. 将本补丁压缩包解压到 KonDream-Lite 文件夹内（或与 KonDream-Lite 同级目录）。",
+        "3. 双击运行「应用补丁.cmd」，等待自动完成 SHA-256 校验与文件更新。",
+        "4. 重新双击 KonDream.exe 即可使用新版本。",
+        "",
+        f"【文件变更明细】新增 {len(added)} / 修改 {len(modified)} / 删除 {len(deleted)}",
+    ]
+    for k in added:
+        readme_lines.append(f"  [新增] {k}")
+    for k in modified:
+        readme_lines.append(f"  [修改] {k}")
+    for k in deleted:
+        readme_lines.append(f"  [删除] {k}")
+    readme_text = "\r\n".join(readme_lines) + "\r\n"
+
+    with zipfile.ZipFile(patch_path, "w", compression=zipfile.ZIP_DEFLATED, compresslevel=6) as zf:
+        zf.writestr("README.txt", readme_text)
+        zf.writestr("patch.json", json.dumps(patch_meta, ensure_ascii=False, indent=2))
+        zf.writestr("apply_patch.py", APPLY_PATCH_PY)
+        zf.writestr("应用补丁.cmd", APPLY_PATCH_CMD.replace("\n", "\r\n"))
+        for section in (added, modified):
+            for rel in section:
+                zf.write(target / rel, f"payload/{rel}")
+
+    patch_sha = sha256_file(patch_path)
+    sha_path = PATCH_DIR / f"KonDream-Lite-patch-{from_ver}-to-{to_ver}.sha256.txt"
+    sha_path.write_text(f"{patch_sha}  {patch_name}\n", encoding="utf-8")
+
+    # Auto-archive the new version on patch generation
+    manifest_path = save_snapshot(to_ver, target, args.note or f"Patch from {from_ver} to {to_ver}")
+    size_mb = patch_path.stat().st_size / (1024 * 1024)
+    print(f"PATCH OK: {patch_path} ({size_mb:.2f} MB)")
+    print(f"  Added: {len(added)}, Modified: {len(modified)}, Deleted: {len(deleted)}")
+    print(f"  SHA256: {patch_sha}")
+    print(f"  Archived: {manifest_path}")
+    return 0
+
+
+def main() -> int:
+    parser = argparse.ArgumentParser(description=__doc__)
+    sub = parser.add_subparsers(dest="cmd", required=True)
+
+    p_snap = sub.add_parser("snapshot", help="Archive current KonDream-Lite and source code")
+    p_snap.add_argument("--version", required=True)
+    p_snap.add_argument("--target", default=str(DEFAULT_TARGET))
+    p_snap.add_argument("--note", default="")
+    p_snap.set_defaults(func=cmd_snapshot)
+
+    p_stat = sub.add_parser("status", help="Show changes since a saved snapshot")
+    p_stat.add_argument("--base", default=None)
+    p_stat.add_argument("--target", default=str(DEFAULT_TARGET))
+    p_stat.set_defaults(func=cmd_status)
+
+    p_build = sub.add_parser("build", help="Generate incremental patch zip and archive new version")
+    p_build.add_argument("--from", dest="from_version", default=None)
+    p_build.add_argument("--to", dest="to_version", required=True)
+    p_build.add_argument("--target", default=str(DEFAULT_TARGET))
+    p_build.add_argument("--note", default="")
+    p_build.set_defaults(func=cmd_build)
+
+    args = parser.parse_args()
+    return args.func(args)
+
+
+if __name__ == "__main__":
+    raise SystemExit(main())

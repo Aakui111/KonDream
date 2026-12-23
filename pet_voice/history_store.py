@@ -1,0 +1,140 @@
+"""Local persistent chat history storage (never stores API keys)."""
+
+from __future__ import annotations
+
+import json
+import re
+import time
+from pathlib import Path
+
+STORE_PATH = Path.home() / ".kondream_history.json"
+_LEGACY_PATH = Path.home() / ".yinqi_pet_history.json"
+MAX_CONVERSATIONS = 50
+MAX_MESSAGES = 200
+_ID_RE = re.compile(r"^[a-zA-Z0-9_-]{4,64}$")
+
+
+def _migrate_legacy() -> None:
+    if not STORE_PATH.exists() and _LEGACY_PATH.is_file():
+        try:
+            _LEGACY_PATH.replace(STORE_PATH)
+        except OSError:
+            pass
+
+
+def valid_id(cid: str) -> bool:
+    return bool(_ID_RE.match(cid))
+
+
+def _read_all() -> dict[str, dict]:
+    _migrate_legacy()
+    try:
+        data = json.loads(STORE_PATH.read_text(encoding="utf-8"))
+        return data if isinstance(data, dict) else {}
+    except (OSError, ValueError):
+        return {}
+
+
+def _write_all(data: dict[str, dict]) -> None:
+    if not data:
+        try:
+            STORE_PATH.unlink(missing_ok=True)
+        except OSError:
+            pass
+        return
+    tmp = STORE_PATH.with_suffix(".tmp")
+    tmp.write_text(json.dumps(data, ensure_ascii=False), encoding="utf-8")
+    tmp.replace(STORE_PATH)
+
+
+def _make_title(messages: list[dict]) -> str:
+    for msg in messages:
+        if msg.get("role") == "user" and isinstance(msg.get("text"), str):
+            text = " ".join(msg["text"].split())
+            if text:
+                return text[:20] + ("…" if len(text) > 20 else "")
+    return "新对话"
+
+
+def list_conversations() -> list[dict]:
+    items = []
+    for cid, conv in _read_all().items():
+        if not isinstance(conv, dict):
+            continue
+        msgs = conv.get("messages")
+        if not isinstance(msgs, list) or not msgs:
+            continue
+        items.append({
+            "id": cid,
+            "title": str(conv.get("title") or _make_title(msgs)),
+            "updated_at": float(conv.get("updated_at") or 0),
+            "count": len(msgs),
+        })
+    items.sort(key=lambda x: x["updated_at"], reverse=True)
+    return items[:MAX_CONVERSATIONS]
+
+
+def load_conversation(cid: str) -> dict | None:
+    if not valid_id(cid):
+        return None
+    conv = _read_all().get(cid)
+    if not isinstance(conv, dict):
+        return None
+    msgs = conv.get("messages")
+    if not isinstance(msgs, list):
+        return None
+    return {
+        "id": cid,
+        "title": str(conv.get("title") or _make_title(msgs)),
+        "updated_at": float(conv.get("updated_at") or 0),
+        "messages": msgs,
+    }
+
+
+def save_conversation(cid: str, messages: list[dict], title: str | None = None) -> dict:
+    if not valid_id(cid):
+        raise ValueError("Invalid conversation id")
+    cleaned = []
+    for msg in messages[-MAX_MESSAGES:]:
+        if not isinstance(msg, dict):
+            continue
+        role = msg.get("role")
+        text = msg.get("text")
+        if role not in ("user", "pet") or not isinstance(text, str) or not text.strip():
+            continue
+        entry = {"role": role, "text": text.strip()}
+        speech = msg.get("speech")
+        if role == "pet" and isinstance(speech, str) and speech.strip():
+            entry["speech"] = speech.strip()
+        cleaned.append(entry)
+    if not cleaned:
+        delete_conversation(cid)
+        return {"id": cid, "title": "新对话", "updated_at": time.time(), "count": 0}
+    data = _read_all()
+    now = time.time()
+    conv_title = (title or "").strip()[:32] or _make_title(cleaned)
+    data[cid] = {
+        "title": conv_title,
+        "updated_at": now,
+        "messages": cleaned,
+    }
+    if len(data) > MAX_CONVERSATIONS:
+        oldest = sorted(
+            data.items(),
+            key=lambda kv: float(kv[1].get("updated_at") or 0) if isinstance(kv[1], dict) else 0,
+        )
+        for old_id, _ in oldest[:len(data) - MAX_CONVERSATIONS]:
+            del data[old_id]
+    _write_all(data)
+    return {"id": cid, "title": conv_title, "updated_at": now, "count": len(cleaned)}
+
+
+def delete_conversation(cid: str) -> bool:
+    if not valid_id(cid):
+        return False
+    data = _read_all()
+    if cid in data:
+        del data[cid]
+        _write_all(data)
+        return True
+    return False

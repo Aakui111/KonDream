@@ -1,0 +1,70 @@
+<!doctype html>
+<html lang="zh-CN"><head><meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>音栖 · 本地试听对照</title>
+<style>
+*{box-sizing:border-box}body{max-width:1050px;margin:0 auto;padding:35px 24px 56px;background:#f5f6ef;color:#173d35;font:15px/1.65 "Segoe UI","Microsoft YaHei",sans-serif}header,section{border-radius:20px;padding:24px 28px}header{background:#143f37;color:white}h1{font-size:24px;margin:0}header small{color:#d8f7af;letter-spacing:1px}.ctrl{display:flex;flex-wrap:wrap;gap:18px;align-items:center;margin-top:20px}select{font:inherit;padding:6px 12px;border:none;border-radius:9px;margin-left:7px;color:#113d33;background:#f6fbf4}#sentence{font-size:20px;line-height:1.65;margin:18px 0 2px}section{background:#fff;margin:20px 0;border:1px solid #dce4db}.line{display:grid;grid-template-columns:1fr .9fr 2fr 2fr;gap:14px;align-items:center;padding:14px 0;border-bottom:1px solid #e0e8df}.line:last-child{border:0}.line strong{font-size:16px}.line small,.muted,p{color:#587165;font-size:13px}.line small{display:block}.recommend{background:#edf6de;border-radius:10px;border:0;padding:16px 10px}.line audio{width:100%;height:38px}.ms{font-variant-numeric:tabular-nums;font-weight:600}b{font-weight:600}.flag{color:#97551d}a{color:#225c4d}h2{font-size:17px;margin:0}.guide{display:flex;align-items:center;justify-content:space-between;gap:8px}.guide small{color:#608272}.note{max-width:880px}#empty{color:#ad5332}
+@media(max-width:780px){body{padding:15px}section,header{padding:18px}.line{grid-template-columns:1fr 1fr}.line audio,.transcript{grid-column:1/-1}.ctrl{gap:12px}.guide{display:block}}
+</style></head>
+<body>
+<header>
+<small>IRODORI V5 SMALL　/　LoRA 3000　/　003.pt</small>
+<h1>音栖 · 日语语音对照</h1>
+<div class="ctrl">
+<label>台词<select id="line">
+<option value="name">名字与问候</option><option value="short">短句</option>
+<option value="long">长句</option><option value="warm">温柔</option>
+<option value="question">俏皮</option><option value="break">日常对话</option>
+</select></label>
+<label>种子<select id="seed"><option>3000</option><option>3001</option><option>3002</option><option>3003</option></select></label>
+<label><input type="checkbox" id="more"> 加入常规推理</label>
+</div>
+<div id="sentence" lang="ja"></div>
+</header>
+<section>
+<div class="guide"><h2>单候选试听</h2><small>热推理中位数 · 音频时长 · Whisper 转写</small></div>
+<div id="rows"></div>
+<div id="empty"></div>
+</section>
+<p class="note">先听 24 步，再对照 40 步，留意专名、拖音、尾字和语调。可切换种子判断差异是否稳定。橙色仅表示归一化后的转写有差异，包括长音写法。它不能代替人耳对音色或自然度的判断。</p>
+<p class="note">原配置使用 FP32 和动态 LoRA。常规模式使用 BF16 和内存合并的 LoRA。加速模式额外启用 CUDA Graph，超过短句范围时自动按常规方式生成。不同模式输出的波形可能不同。每行速度统计包含该档的所有已测种子，录音对应所选种子。</p>
+<p>本页离线使用，与各录音子目录放在一起。<a href="results.csv">查看完整测速 CSV</a>　<a href="conversation.wav">试听三句连播</a></p>
+<script>
+const rows=/*DATA*/[];
+const get=id=>document.getElementById(id);
+function add(parent,tag,text,cls){
+ const el=document.createElement(tag); el.textContent=text; el.className=cls||''; parent.append(el); return el;
+}
+function render(){
+ const key=get('line').value, seed=Number(get('seed').value);
+ document.querySelectorAll('audio').forEach(a=>a.pause());
+ get('rows').replaceChildren();
+ const selected=rows.filter(x=>x.count===1 && x.line===key);
+ get('sentence').textContent=selected[0].text;
+ const items=selected.filter(x=>x.seed===seed && (x.run==='original'||x.run==='graphs'||(get('more').checked && x.run===(['name','short','long'].includes(key)?'matrix':'express'))));
+ const rank=x=>x.run==='original'?0:x.run==='graphs'?1:2;
+ items.sort((a,b)=>rank(a)-rank(b)||b.steps-a.steps);
+ let active;
+ for (const x of items) {
+  const group=selected.filter(y=>y.run===x.run&&y.steps===x.steps).map(y=>y.ms).sort((a,b)=>a-b);
+  const med=(group[Math.floor(group.length/2)]+group[Math.floor((group.length-1)/2)])/2;
+  const chosen=x.run==='graphs'&&x.steps===24;
+  const row=add(get('rows'),'div','',chosen?'line recommend':'line');
+  const name=add(row,'div','');
+  add(name,'strong',x.steps+' 步'+(chosen?' · 默认':''));
+  add(name,'small',x.run==='original'?'原配置':x.run==='graphs'?(x.graph_steps?'加速':'加速 · 长句回退'):'常规');
+  const timing=add(row,'div','');
+  add(timing,'span',Math.round(med)+' ms','ms');
+  add(timing,'small',x.seconds.toFixed(2)+' 秒音频');
+  const player=add(row,'audio','');
+  player.src=x.wav; player.controls=true; player.preload='metadata';
+  player.onplay=()=>{if(active && active!==player)active.pause();active=player};
+  player.onerror=()=>get('empty').textContent='无法打开 '+x.wav+'，请在本地浏览器中打开此页并检查文件路径。';
+  const t=add(row,'div',x.whisper||'未转写',x.edits?'flag transcript':'transcript');
+  t.lang='ja';
+ }
+ get('empty').textContent=items.length?'':'请切换到其他种子。';
+}
+for(const id of ['line','seed','more'])get(id).onchange=render;
+render();
+</script></body></html>

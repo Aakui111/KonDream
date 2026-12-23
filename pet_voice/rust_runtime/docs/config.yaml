@@ -1,0 +1,16 @@
+server:
+  host: 127.0.0.1
+  port: 9880
+  max_queue_size: 16
+  queue_timeout: 120
+model:
+  directory: models
+  device: auto
+  dtype: bf16
+  decoder_math: auto
+  warmup: false
+inference:
+  num_steps: null
+  seed: null
+voices:
+  directory: voices

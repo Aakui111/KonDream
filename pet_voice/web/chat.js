@@ -1,0 +1,623 @@
+'use strict';
+const el=id=>document.getElementById(id), dialog=document.querySelector('dialog');
+let historyText=[], transcript=[], conversationId=newConversationId(), configured=false, providerConfig={deepseek:false,gemini:false}, providerEnv={deepseek:false,gemini:false}, providerSaved={deepseek:false,gemini:false}, busy=false, modelWarming=false, playback=null;
+function updateStageStats(){
+  const replies=transcript.filter(m=>m.role==='pet');
+  el('roundCount').textContent=replies.length;
+  el('voiceCount').textContent=replies.filter(m=>m.speech).length;
+}
+new MutationObserver(()=>{
+  el('outfitCount').textContent=el('outfit').options.length;
+}).observe(el('outfit'),{childList:true});
+el('focusChat').onclick=()=>el('message').focus();
+function newConversationId(){return 'c_'+Date.now().toString(36)+'_'+Math.random().toString(36).slice(2,8)}
+async function saveTranscript(keyHeader,key){
+  if(!transcript.length)return;
+  try{
+    await fetch('/chat/history/'+conversationId,{
+      method:'PUT',
+      headers:{'Content-Type':'application/json'},
+      body:JSON.stringify({messages:transcript}),
+    });
+    if(transcript.length>=20&&transcript.length%20===0){
+      const headers={'Content-Type':'application/json'};
+      if(key&&keyHeader)headers[keyHeader]=key;
+      fetch('/chat/memory/summarize',{
+        method:'POST',
+        headers,
+        body:JSON.stringify({conv_id:conversationId,model:el('choice').value,messages:transcript}),
+      }).catch(()=>{});
+    }
+  }catch{}
+}
+function renderConversation(conv){
+  stop();window.avatarView?.reset();
+  conversationId=conv.id;
+  transcript=Array.isArray(conv.messages)?conv.messages:[];
+  updateStageStats();
+  historyText=transcript.map(m=>m.text).slice(-6);
+  el('log').replaceChildren();
+  for(const m of transcript){
+    add(m.text,m.role==='user',m.role==='pet'?(m.speech||false):false);
+  }
+  notice('');
+}
+async function loadLatestHistory(){
+  try{
+    const res=await fetch('/chat/history');
+    if(!res.ok)return false;
+    const data=await res.json();
+    const first=data.items?.[0];
+    if(!first)return false;
+    const detail=await fetch('/chat/history/'+first.id);
+    if(!detail.ok)return false;
+    const conv=await detail.json();
+    if(!conv.messages?.length)return false;
+    renderConversation(conv);
+    return true;
+  }catch{return false}
+}
+function formatTime(ts){
+  if(!ts)return '';
+  const d=new Date(ts*1000);
+  return `${d.getMonth()+1}/${d.getDate()} ${String(d.getHours()).padStart(2,'0')}:${String(d.getMinutes()).padStart(2,'0')}`;
+}
+async function openHistory(){
+  const list=el('historyList'), empty=el('historyEmpty');
+  const memList=el('memoryList'), memEmpty=el('memoryEmpty');
+  list.replaceChildren();empty.hidden=true;
+  memList.replaceChildren();memEmpty.hidden=true;
+  el('historyDialog').showModal();
+  try{
+    const mRes=await fetch('/chat/memory');
+    const mems=mRes.ok?(await mRes.json()).items||[]:[];
+    if(!mems.length)memEmpty.hidden=false;
+    for(const m of mems){
+      const li=document.createElement('li');
+      const span=document.createElement('span');span.textContent=m.text;
+      const del=document.createElement('button');
+      del.type='button';del.className='hist-del';del.textContent='删除';
+      del.onclick=async()=>{
+        try{
+          await fetch('/chat/memory/'+m.id,{method:'DELETE'});
+          li.remove();
+          if(!memList.children.length)memEmpty.hidden=false;
+        }catch{}
+      };
+      li.append(span,del);memList.append(li);
+    }
+  }catch{memEmpty.hidden=false}
+  try{
+    const res=await fetch('/chat/history');
+    const items=res.ok?(await res.json()).items||[]:[];
+    if(!items.length){empty.hidden=false;return}
+    for(const item of items){
+      const li=document.createElement('li');
+      const openBtn=document.createElement('button');
+      openBtn.type='button';openBtn.className='hist-open'+(item.id===conversationId?' active':'');
+      const title=document.createElement('strong');title.textContent=item.title;
+      const meta=document.createElement('small');meta.textContent=`${formatTime(item.updated_at)} · ${item.count} 条消息`;
+      openBtn.append(title,meta);
+      openBtn.onclick=async()=>{
+        if(busy)return;
+        try{
+          const detail=await fetch('/chat/history/'+item.id);
+          if(detail.ok){
+            renderConversation(await detail.json());
+            el('historyDialog').close();
+            playResumeLine();
+          }
+        }catch{}
+      };
+      const delBtn=document.createElement('button');
+      delBtn.type='button';delBtn.className='hist-del';delBtn.textContent='删除';
+      delBtn.onclick=async()=>{
+        try{
+          await fetch('/chat/history/'+item.id,{method:'DELETE'});
+          li.remove();
+          if(item.id===conversationId)reset();
+          if(!list.children.length)empty.hidden=false;
+        }catch{}
+      };
+      li.append(openBtn,delBtn);list.append(li);
+    }
+  }catch{empty.hidden=false}
+}
+function currentProvider(){return el('choice').value.startsWith('gemini-')?'gemini':'deepseek'}
+function activeKeyInput(){return el('key')}
+// Clean up any legacy plaintext keys from browser localStorage.
+try{localStorage.removeItem('pet_deepseek_key');localStorage.removeItem('pet_gemini_key')}catch{}
+async function persistKey(p,remember){
+  const input=el('key');
+  const val=input.value.trim();
+  if(remember){
+    if(!val)return;
+    const res=await post('/chat/key',{provider:p,key:val});
+    if(res.saved){
+      providerSaved[p]=true;
+      providerConfig[p]=true;
+      input.value='';
+    }
+  }else{
+    await fetch('/chat/key/'+p,{method:'DELETE'});
+    providerSaved[p]=false;
+    providerConfig[p]=Boolean(providerEnv[p]);
+  }
+}
+function syncProviderUI(){
+  const provider=currentProvider(), gemini=provider==='gemini';
+  el('keyLabel').textContent=gemini?'Gemini API Key':'DeepSeek API Key';
+  const link=el('keyLink');
+  link.href=gemini?'https://aistudio.google.com/apikey':'https://platform.deepseek.com/api_keys';
+  link.textContent=gemini?'前往 Google AI Studio 获取密钥 ↗':'前往 DeepSeek 获取密钥 ↗';
+  const hasEnv=Boolean(providerEnv[provider]);
+  const saved=Boolean(providerSaved[provider]);
+  const badge=el('keyBadge');
+  badge.textContent=hasEnv?'环境变量':saved?'已加密保存':'未配置';
+  badge.classList.toggle('ok',hasEnv||saved);
+  el('key').placeholder=(hasEnv||saved)?'留空即用，粘贴新密钥可覆盖':'粘贴密钥，点完成自动加密保存';
+  configured=Boolean(providerConfig[provider]);
+}
+function syncSendState(){
+  const btn=el('send');
+  btn.disabled=busy||modelWarming;
+  btn.title=modelWarming?'语音模型预热中，请稍候…':'';
+}
+const GREETING_ZH='KONKON好狐～！我是白上吹雪！Hi Friends，今天过得怎么样？';
+const GREETING_JA='コンコンキーツネ！白上フブキだよ！ハイフレンズ、今日はどんな一日だった？';
+const WELCOME_BACK_LINES=[
+  {zh:'欢迎回来～！白上一直在这里等你哦！',ja:'おかえりなさい！フブキはずっとここで待ってたよ！'},
+  {zh:'KONKON！欢迎回来，今天辛苦啦！',ja:'コンコン！おかえりー！今日もおつかれさま！'},
+  {zh:'哦？回来啦！快过来坐坐休息一下吧！',ja:'おっ、おかえり！こっちに来てゆっくり休んでね！'},
+  {zh:'欢迎回来呀～接下来想和白上干什么呢？',ja:'おかえりなさい！次はフブキと何しようかな？'},
+  {zh:'嘿嘿，终于等到你回来啦！',ja:'へへっ、やっと帰ってきたー！待ってたよ！'},
+];
+const NEW_CHAT_LINES=[
+  {zh:'好耶，新回合开始！今天想聊什么呢？',ja:'よしっ、新しいトークだね！今日は何をおしゃべりする？'},
+  {zh:'唔～这回要聊点什么好呢？随你挑话题！',ja:'うーん、次は何のお話をしようかな？なんでも聞いていいよ！'},
+  {zh:'白上已经准备好啦！来说说今天想聊什么吧？',ja:'フブキは準備バッチリだよ！今日は何について話したい？'},
+  {zh:'嘿嘿，换个新话题吧！你现在最想聊什么？',ja:'へへっ、新しい話題にしよう！今いちばん話したいことは何？'},
+  {zh:'KONKON！要聊游戏、动画，还是随便吐槽一下？',ja:'コンコン！ゲームの話？アニメの話？それとも気楽な雑談にする？'},
+  {zh:'耳朵竖起来啦～这次打算聊什么呢？',ja:'おみみピーンだよ！今回は何のお話しよっか？'},
+];
+const RESUME_CHAT_LINES=[
+  {zh:'唔～让白上想想，上次我们聊到哪来着？',ja:'うーん、前回どこまでお話ししてたっけ？'},
+  {zh:'翻翻狐狸笔记～上次的话题是这个吧！',ja:'キツネのメモ確認っと！前回はこんなお話だったね！'},
+  {zh:'嘿嘿，接着上次继续聊吧～刚才说到哪了？',ja:'へへっ、前回の続きから話そうよ！どこまで話したっけ？'},
+  {zh:'哦对对，我想起来了！我们继续吧～',ja:'あっ、そうそう思い出した！この続きから話そっか！'},
+];
+const OUTFIT_CHANGE_LINES=[
+  {zh:'嘿嘿，换好啦！这身衣服好看吗？',ja:'へへっ、お着替え完了！この衣装、似合ってるかな？'},
+  {zh:'锵锵～换上新造型啦！是不是超级帅气！',ja:'じゃーん！新しい衣装に着替えたよ！かっこいいでしょ？'},
+  {zh:'换装完毕！狐狸尾巴也要配好才行～',ja:'着替え終わったよ！しっぽもバッチリ整えたからね！'},
+  {zh:'怎么样怎么样？今天换个心情，这身不错吧！',ja:'どうどう？今日は気分転換だよ、いい感じでしょ！'},
+  {zh:'好耶，换好衣服啦！快夸夸白上！',ja:'よしっ、着替えできたよ！ほめてほめて！'},
+];
+const TOUCH_LINES={
+  // 呆毛：娇嗔惊讶、敏感炸毛型
+  ahoge:[
+    {zh:'呜哇！呆毛不可以乱拔啦，那可是本狐的雷达！',ja:'うわっ！アホ毛は引っ張っちゃダメだよ、大事なセンサーなんだから！',pose:'surprise'},
+    {zh:'哎呀！戳到呆毛会弹起来的啦～',ja:'ひゃっ！アホ毛つついたらピョンって跳ねちゃうよ！',pose:'surprise'},
+    {zh:'喂～拔掉的话吹雪可要变成普通白狐了哦！',ja:'もうっ、抜けたらただの白いキツネになっちゃうでしょ！',pose:'anger'},
+    {zh:'呀啊！呆毛那里超级敏感的，轻一点嘛～',ja:'きゃっ！そこはすっごく敏感なんだから、やさしくしてよ！',pose:'shy'},
+  ],
+  // 耳朵：软萌怕痒、狐耳抖动型
+  ears:[
+    {zh:'唔嗯……耳朵痒痒的，狐耳都要抖起来啦～',ja:'んっ……おみみくすぐったいよ、ぴくぴくしちゃう！',pose:'shy'},
+    {zh:'呼哇……耳尖好酥啊，再摸一下也不是不行哦～',ja:'ふわぁ……耳の先がぞわぞわするよ、もうちょっとだけならいいかも。',pose:'shy'},
+    {zh:'嘿嘿，毛茸茸的吧？吹雪的狐狸耳朵可是超棒的！',ja:'えへへ、もふもふでしょ？フブキのキツネ耳は最高なんだから！',pose:'doya'},
+    {zh:'哇啊，别吹气到耳朵里啦！犯规！',ja:'ひゃあっ、耳に息かけちゃダメだよ！ずるいっ！',pose:'surprise'},
+  ],
+  // 头部：温柔治愈、享受摸头型
+  head:[
+    {zh:'嘿嘿～被摸头好舒服呀，今天也辛苦你啦！',ja:'えへへ、なでなで気持ちいいなぁ。今日もお疲れさま！',pose:'smile'},
+    {zh:'嗯～再多摸一会儿嘛，白上最喜欢这种感觉了。',ja:'うん、もっと撫でていいよ。こういうの、すごく好きだなぁ。',pose:'smile'},
+    {zh:'呼呼，被你这样一摸，干劲一下子就满满的了！',ja:'ふふっ、そうやって撫でられると、元気がいっぱい湧いてくるよ！',pose:'joy'},
+    {zh:'好耶～这是给乖孩子狐狸的奖励吗？',ja:'やったー！いい子にしてたごほうびかな？',pose:'joy'},
+  ],
+  // 嘴：俏皮嘟囔、爱闹咬人型
+  mouth:[
+    {zh:'唔唔……戳嘴巴的话，本狐可要咬下去咯！啊呜！',ja:'むぐっ……お口つついたら、ガブってしちゃうぞ！あむっ！',pose:'anger'},
+    {zh:'唔～现在没在偷吃玉米啦！真的没有！',ja:'んもう、今はとうもろこしつまみ食いしてないよ！ほんとだって！',pose:'doya'},
+    {zh:'嘟……突然点人家嘴唇，你是不是想听吹雪说话呀？',ja:'もうっ、急に口元に触るなんて、フブキとおしゃべりしたいの？',pose:'shy'},
+    {zh:'唔啊、别捏脸颊旁边啦，说话会大舌头的～',ja:'ふぐぅ、お口のまわりつままないでよ、しゃべりにくくなっちゃう！',pose:'surprise'},
+  ],
+  // 手臂：元气互动、拉手邀约型
+  arms:[
+    {zh:'拉着袖子干嘛呀？想一起去打游戏吗？走起！',ja:'お袖ひっぱってどうしたの？一緒にゲームしよっか！いくぞー！',pose:'joy'},
+    {zh:'哼哼，白上这双大袖子是不是超级飘逸？',ja:'ふふん、この大きなお袖、すっごくかっこいいでしょ？',pose:'doya'},
+    {zh:'嘿咻～拉住手的话，可就不许中途松开咯！',ja:'よいしょっ、手をつないだら途中で離しちゃダメだよ！',pose:'smile'},
+    {zh:'要击掌吗？来！耶——！',ja:'ハイタッチする？ほらっ、いぇーい！',pose:'joy'},
+  ],
+  // 身体：活泼撒娇、蹭蹭提醒型
+  body:[
+    {zh:'哇、突然戳过来干嘛啦，吓了本狐一跳！',ja:'わっ、急につつくんだもん、びっくりしたよ！',pose:'surprise'},
+    {zh:'喂～一直在戳吹雪的衣服，是要帮我理褶皱吗？',ja:'もうっ、ずっと衣装つついて、シワ直してくれてるの？',pose:'question'},
+    {zh:'嘿嘿，蹭过来啦？想撒娇的话直接说嘛～',ja:'えへへ、すりすりしてきた？甘えたいならちゃんと言ってよ。',pose:'smile'},
+    {zh:'嗯哼，本狐随时待命！有什么想聊的就尽管说！',ja:'うんうん、いつでも準備オッケーだよ！何でも話しかけてね！',pose:'motivate'},
+  ],
+  // 胸部：害羞慌张、傲娇抗议型
+  chest:[
+    {zh:'呀啊——！你、你往哪里点呢！太犯规啦！',ja:'きゃあっ！ど、どこ触ってるの！反則だよっ！',pose:'shy'},
+    {zh:'笨、笨蛋！就算隔着蝴蝶结也不可以乱戳啦！',ja:'ば、ばかっ！リボンの上でも勝手に触っちゃダメなんだから！',pose:'anger'},
+    {zh:'呜……脸都烫起来了啦，真是的，坏心眼！',ja:'うぅ……顔が熱くなっちゃったじゃん。もう、いじわる！',pose:'shy'},
+    {zh:'喂喂！再这样的话，白上可要真的生气咯！哼！',ja:'こらこらっ！もう一回やったら、本気で怒るんだからね！ぷんっ！',pose:'anger'},
+  ],
+  // 肚脐眼：怕痒炸裂、笑闹躲闪型
+  navel:[
+    {zh:'哇哈哈哈哈！肚子那里超级怕痒的啦！快停手！',ja:'あはははっ！お腹そこすっごくくすぐったいよ！やめてー！',pose:'joy'},
+    {zh:'呀啊！冷冰冰的手指不要戳肚脐眼啦，要凉到了！',ja:'ひゃあっ！冷たい指でおへそつつかないでよ、冷えちゃうでしょ！',pose:'surprise'},
+    {zh:'呜哇～再戳的话要笑出眼泪了啦！饶了我嘛！',ja:'うわぁん、笑いすぎて涙でちゃうよ！許してー！',pose:'shy'},
+    {zh:'哼～虽然衣服设计得比较透气，但也不准偷袭肚子哦！',ja:'もうっ、ちょっと涼しいデザインだけど、お腹への不意打ちは禁止だよ！',pose:'anger'},
+  ],
+  // 下半身（腰部/裤裙）：慌张护裙、害羞跳脚型
+  lower:[
+    {zh:'哇啊！不要随便碰腰下面啦，本狐要跳起来咯！',ja:'わあっ！腰の下とか急にさわらないでよ、びっくりして飛び上がっちゃう！',pose:'surprise'},
+    {zh:'喂～皮带和裤子好好的啦，不用你帮我检查！',ja:'こらっ、ベルトもズボンもちゃんとしてるから、確認しなくていいよ！',pose:'anger'},
+    {zh:'呜……再往下点的话，吹雪可真的要拿玉米敲你了哦！',ja:'うぅ……これ以上下はダメなんだから、とうもろこしでポカッてするぞ！',pose:'shy'},
+    {zh:'呀！你这只手在往哪儿摸呢～坏孩子狐狸可不理你了！',ja:'ひゃっ！手がどこいってるのさ、もう知らないんだからね！',pose:'shy'},
+  ],
+};
+const lastPick={};
+function pickLine(key,list){
+  let idx=Math.floor(Math.random()*list.length);
+  if(list.length>1&&idx===lastPick[key])idx=(idx+1)%list.length;
+  lastPick[key]=idx;
+  return list[idx];
+}
+function playTransientSpeech(key,list,{think=false,fade=true}={}){
+  const line=pickLine(key,list);
+  if(busy||modelWarming||!bootedUI||!el('jp').checked){
+    if(!fade)add(line.zh,false,line.ja);
+    return;
+  }
+  const waiting=makeWaiting();
+  if(think)window.avatarView?.think();
+  const p=prepare();
+  let row=null;
+  const show=()=>{
+    if(!row){
+      row=add(line.zh,false,line.ja);
+      if(fade)p.onDone=scheduleWelcomeFade(row);
+    }
+  };
+  p.waiting=waiting;
+  p.onStart=show;
+  p.onFail=show;
+  p.onAutoplayBlocked=()=>{show();queueAutoplayRetry(line,fade?row:null)};
+  if(line.pose)p.pose=line.pose;
+  speak(line.ja,p,line.zh);
+}
+window.addEventListener('outfit-changed',()=>playTransientSpeech('outfit',OUTFIT_CHANGE_LINES,{think:false,fade:true}));
+window.addEventListener('avatar-touched',e=>{
+  const part=e.detail?.part;
+  const lines=TOUCH_LINES[part];
+  if(lines&&!busy&&!playback)playTransientSpeech('touch:'+part,lines,{think:false,fade:true});
+});
+function playResumeLine(){
+  playTransientSpeech('resume',RESUME_CHAT_LINES,{think:true,fade:true});
+}
+let autoGreeted=false, bootedUI=false, bootRestored=false, voiceReady=false, activeEngine=null, pollTimer=null, bootRevealTimer=null;
+const MIN_BOOT_MS=5000;
+const mainCard=document.querySelector('main');
+function scheduleWelcomeFade(row){
+  return ()=>setTimeout(()=>{
+    row.classList.add('fade-out');
+    setTimeout(()=>row.remove(),320);
+  },1000);
+}
+function queueAutoplayRetry(line,row){
+  const retry=()=>{
+    document.removeEventListener('pointerdown',retry,true);
+    document.removeEventListener('keydown',retry,true);
+    if(busy||playback||(row&&!row.isConnected))return;
+    const p=prepare();
+    if(row)p.onDone=scheduleWelcomeFade(row);
+    speak(line.ja,p,line.zh);
+  };
+  document.addEventListener('pointerdown',retry,true);
+  document.addEventListener('keydown',retry,true);
+}
+function tryAutoGreet(){
+  if(autoGreeted||!bootedUI||busy||playback||!el('jp').checked)return;
+  autoGreeted=true;
+  if(bootRestored){
+    const line=WELCOME_BACK_LINES[Math.floor(Math.random()*WELCOME_BACK_LINES.length)];
+    const row=add(line.zh,false,line.ja);
+    const p=prepare();
+    p.onDone=scheduleWelcomeFade(row);
+    p.onAutoplayBlocked=()=>queueAutoplayRetry(line,row);
+    speak(line.ja,p,line.zh);
+  }else{
+    const line={zh:GREETING_ZH,ja:GREETING_JA};
+    const p=prepare();
+    p.onAutoplayBlocked=()=>queueAutoplayRetry(line,null);
+    speak(line.ja,p,line.zh);
+  }
+}
+async function revealUI(ready){
+  if(bootedUI)return;
+  bootedUI=true;
+  clearTimeout(bootRevealTimer);
+  bootRevealTimer=null;
+  bootRestored=await loadLatestHistory();
+  mainCard?.classList.remove('booting');
+  if(!bootRestored&&!el('log').children.length)add(GREETING_ZH,false,GREETING_JA);
+  if(ready)tryAutoGreet();
+}
+bootRevealTimer=setTimeout(()=>revealUI(voiceReady),MIN_BOOT_MS);
+async function pollVoiceStatus(){
+  clearTimeout(pollTimer);
+  let delay=4000;
+  try{
+    const res=await fetch('/health');
+    if(res.ok){
+      const data=await res.json();
+      if(data.engine)activeEngine=data.engine;
+      voiceReady=data.status==='ready';
+      const warming=data.status==='loading'||data.status==='warming'||data.status==='releasing';
+      if(warming)delay=1000;
+      if(warming!==modelWarming){
+        modelWarming=warming;
+        syncSendState();
+      }
+      if(bootedUI&&data.status==='ready')tryAutoGreet();
+    }
+  }catch{}
+  pollTimer=setTimeout(pollVoiceStatus,delay);
+}
+const volumeKey='pet_voice_volume';
+let voiceVolume=1;
+try{
+  const savedVol=Number(localStorage.getItem(volumeKey) ?? 1);
+  if(Number.isFinite(savedVol)&&savedVol>=0&&savedVol<=1.5)voiceVolume=savedVol;
+}catch{}
+function syncVolumeUI(){
+  const pct=Math.round(voiceVolume*100);
+  el('volume').value=String(pct);
+  el('volumeVal').textContent=pct+'%';
+}
+const voiceOptions=configureVoiceSteps(el('voiceSteps'));
+function makeWaiting(){
+  const row=document.createElement('article'), bubble=document.createElement('div');
+  row.className='pet';
+  bubble.setAttribute('aria-label','正在运行');
+  const dots=document.createElement('span');
+  dots.className='typing';dots.setAttribute('aria-hidden','true');dots.innerHTML='<i></i><i></i><i></i>';
+  bubble.append(dots);
+  row.append(bubble);el('log').append(row);el('log').scrollTop=el('log').scrollHeight;return row;
+}
+function notice(text,isError=false){
+  const n=el('notice');
+  n.textContent=text;
+  n.classList.toggle('error',Boolean(isError&&text));
+  n.title=isError&&text?'点击关闭提示':'';
+}
+async function post(url,data,headers={},signal){
+  const res=await fetch(url,{method:'POST',headers:{'Content-Type':'application/json',...headers},body:JSON.stringify(data),signal});
+  const result=await res.json();
+  if(!res.ok) throw Error(typeof result.detail==='string'?result.detail:'请求失败，请检查设置或缩短消息。');
+  return result;
+}
+function add(text,user=false,read=false){
+  const row=document.createElement('article'), bubble=document.createElement('div');
+  row.className=user?'user':'pet'; bubble.textContent=text; row.append(bubble);
+  if(read){
+    bubble.classList.add('speakable');
+    bubble.setAttribute('role','button');
+    bubble.tabIndex=0;
+    bubble.title='点击播放日语语音';
+    bubble.setAttribute('aria-label',text+'（点击播放日语语音）');
+    const play=()=>{if(!busy&&!modelWarming){window.uiSfx?.play('tap');speak(read,prepare(),text)}};
+    bubble.onclick=()=>{if(!window.getSelection()?.toString())play()};
+    bubble.onkeydown=e=>{if(e.key==='Enter'||e.key===' '){e.preventDefault();play()}};
+  }
+  el('log').append(row);el('log').scrollTop=el('log').scrollHeight;return row;
+}
+function stop(soft=false){
+  const p=playback;if(!p)return;
+  playback=null;p.cancel.abort();p.waiting?.remove();p.waiting=null;
+  window.avatarView?.reset(soft===true?2000:0);
+  p.ctx?.close().catch(()=>{});
+  if(p.id)fetch('/v1/turns/'+p.id,{method:'DELETE'}).catch(()=>{});
+  el('stop').hidden=true;notice('');
+  if(soft===true&&p.onDone)p.onDone();
+}
+function prepare(){
+  stop();
+  const p=playback={cancel:new AbortController()};
+  el('stop').textContent='仅看文字';el('stop').hidden=false;
+  // Resume during the send gesture, before waiting for the cloud reply.
+  try{
+    p.ctx=new AudioContext();
+    p.ready=p.ctx.resume().then(()=>true,()=>false);
+    p.engine=voiceOptions.engine.value;
+    p.wake=post('/v1/wake?engine='+p.engine,{},{},p.cancel.signal).catch(e=>({error:e.message}));
+  }catch{p.ready=Promise.resolve(false)}
+  return p;
+}
+async function* audioEvents(response){
+  const reader=response.body.pipeThrough(new TextDecoderStream()).getReader();
+  let tail='';
+  try{
+    while(true){
+      const {done,value}=await reader.read();
+      if(done)break;
+      const rows=(tail+value).split('\n');
+      tail=rows.pop();
+      for(const row of rows)if(row.trim())yield JSON.parse(row);
+    }
+    if(tail.trim())yield JSON.parse(tail);
+  }finally{reader.releaseLock()}
+}
+async function speak(text,p,reply){
+  const signal=p.cancel.signal;
+  if(playback!==p)return;
+  try{
+    notice('正在准备日语语音，首次加载模型可能需要几分钟…');
+    const wake=await p.wake;
+    if(!wake||wake.error)throw Error(wake?.error||'语音服务不可用。');
+    const steps=Number(el('voiceSteps').value);
+    for(let n=0;;n++){
+      const h=await (await fetch('/health',{signal})).json();
+      if(h.status==='ready'){
+        break;
+      }
+      if(h.status==='error'||n>1200)throw Error('语音引擎未就绪，请检查语音台。');
+      await new Promise(r=>setTimeout(r,150));
+    }
+    notice('正在生成语音…');
+    const turn=await post('/v1/turns',{text:text.replace(/[<>\[\]*#`]/g,''),steps,engine:p.engine},{},signal);
+    p.id=turn.id;
+    const res=await fetch(turn.stream,{signal});
+    if(!res.ok)throw Error('本轮已结束。');
+    const buffers=[];
+    let count;
+    for await(const event of audioEvents(res)){
+      if(event.type==='error')throw Error(event.message);
+      if(event.type==='done')count=event.count;
+      if(event.type!=='audio')continue;
+      signal.throwIfAborted();
+      const bytes=Uint8Array.fromBase64 ? Uint8Array.fromBase64(event.wav_base64)
+        : Uint8Array.from(atob(event.wav_base64),c=>c.charCodeAt(0));
+      buffers.push({audio:await p.ctx.decodeAudioData(bytes.buffer),mouth:event.mouth,hz:event.mouth_hz});
+    }
+    if(!buffers.length||buffers.length!==count)throw Error('语音生成未完成。');
+    if(!await Promise.race([p.ready,new Promise(r=>setTimeout(()=>r(false),1500))]) ||
+        p.ctx.state!=='running'){
+      if(p.onAutoplayBlocked){const cb=p.onAutoplayBlocked;stop();cb();return;}
+      throw Error('浏览器未允许自动播放。');
+    }
+    if(playback!==p)return;
+    let next=p.ctx.currentTime+.02;
+    const gain=p.ctx.createGain();
+    gain.gain.value=voiceVolume;
+    gain.connect(p.ctx.destination);
+    p.gain=gain;
+    const clips=[];
+    for(const buf of buffers){
+      const source=p.ctx.createBufferSource();
+      source.buffer=buf.audio;source.connect(gain);
+      if(buf===buffers.at(-1))source.onended=()=>{if(playback===p)stop(true)};
+      clips.push({start:next,end:next+buf.audio.duration,mouth:buf.mouth,hz:buf.hz});
+      source.start(next);next+=buf.audio.duration;
+    }
+    p.waiting?.remove();p.waiting=null;
+    p.onStart?.();
+    window.avatarView?.react(reply,{ctx:p.ctx,clips},p.pose||null);
+    el('stop').textContent='停止朗读';notice('');
+  }catch(e){
+    if(playback===p){const failCb=p.onFail;stop();failCb?.();notice(e.message+' 可点击气泡重试。',true)}
+  }
+}
+function reset(isNewChat=false){
+  stop();window.avatarView?.reset();
+  conversationId=newConversationId();transcript=[];historyText=[];
+  updateStageStats();
+  el('log').replaceChildren();el('message').value='';
+  if(bootedUI){
+    if(isNewChat)playTransientSpeech('newChat',NEW_CHAT_LINES,{think:true,fade:false});
+    else add(GREETING_ZH,false,GREETING_JA);
+  }
+  notice('');
+}
+async function send(){
+  const input=el('message'),text=input.value.trim(),provider=currentProvider(),key=activeKeyInput().value.trim();
+  if(!text||busy||modelWarming)return;
+  if(!providerConfig[provider]&&!key){syncProviderUI();dialog.showModal();return}
+  if(key&&!/^[!-~]+$/.test(key)){notice('密钥格式不正确。',true);return}
+  window.uiSfx?.play('tap_big');
+  stop();busy=true;input.readOnly=true;notice('');
+  for(const id of ['send','historyBtn','clear','settings','jp'])el(id).disabled=true;
+  window.avatarView?.think();
+  const jp=el('jp').checked;
+  const voice=jp?prepare():null;
+  const sent=add(text,true);input.value='';const waiting=makeWaiting();
+  try{
+    let messages=[...historyText.slice(-6),text];
+    while(messages.length>1&&new TextEncoder().encode(JSON.stringify(messages)).length>4000)messages.splice(0,2);
+    const keyHeader=provider==='gemini'?'X-Gemini-Key':'X-DeepSeek-Key';
+    const {reply,speech}=await post('/chat/send',{messages,language:jp?'zh_ja':'zh',model:el('choice').value},
+      key?{[keyHeader]:key}:{});
+    historyText=[...messages,reply].slice(-6);
+    transcript.push({role:'user',text},{role:'pet',text:reply,...(speech?{speech}:{})});
+    updateStageStats();
+    saveTranscript(keyHeader,key);
+    if(voice && playback===voice){
+      if(speech){voice.waiting=waiting;await speak(speech,voice,reply);}
+      else {stop();notice('未收到有效日语台词，本轮仅显示中文。')}
+    }
+    waiting.remove();
+    add(reply,false,speech);
+    if(!playback)window.avatarView?.react(reply);
+  }catch(e){
+    stop();window.avatarView?.reset();sent.remove();waiting.remove();input.value=text;notice('发送失败：'+e.message,true);
+  }finally{
+    busy=false;input.readOnly=false;for(const id of ['historyBtn','clear','settings','jp'])el(id).disabled=false;syncSendState();
+    input.focus();
+  }
+}
+syncVolumeUI();
+el('volume').oninput=()=>{
+  voiceVolume=Number(el('volume').value)/100;
+  el('volumeVal').textContent=Math.round(voiceVolume*100)+'%';
+  if(playback?.gain)playback.gain.gain.value=voiceVolume;
+  try{localStorage.setItem(volumeKey,String(voiceVolume))}catch{}
+};
+el('historyBtn').onclick=openHistory;
+el('historyClose').onclick=()=>el('historyDialog').close();
+el('choice').onchange=()=>{el('key').value='';syncProviderUI()};
+el('settings').onclick=()=>{
+  syncProviderUI();
+  el('memory').textContent='释放后下次朗读会重新加载，聊天记录保留。';
+  dialog.showModal();
+};
+el('release').onclick=async()=>{
+  el('release').disabled=true;
+  el('memory').textContent='正在释放…';
+  try{
+    await post('/v1/release',{});
+    el('memory').textContent='模型已释放。下次朗读会重新加载。';
+  }catch(e){el('memory').textContent=e.message}
+  finally{el('release').disabled=false}
+};
+el('forget').onclick=async()=>{
+  const provider=currentProvider(), input=el('key');
+  input.value='';
+  try{await persistKey(provider,false);}catch{}
+  syncProviderUI();
+  input.focus();
+};
+dialog.querySelector('form').onsubmit=async e=>{
+  e.preventDefault();
+  const provider=currentProvider();
+  if(el('key').value.trim()){
+    try{await persistKey(provider,true);}catch(err){notice(err.message,true);return;}
+  }
+  syncProviderUI();
+  el('model').textContent=el('choice').selectedOptions[0].textContent;
+  dialog.dataset.sound='tap_big';dialog.close();notice('');el('message').focus();
+  const nextEngine=voiceOptions.engine.value;
+  if(activeEngine&&nextEngine!==activeEngine){
+    stop();
+    activeEngine=nextEngine;
+    voiceReady=false;
+    modelWarming=true;
+    syncSendState();
+    post('/v1/wake?engine='+nextEngine,{})
+      .then(()=>pollVoiceStatus())
+      .catch(err=>{modelWarming=false;syncSendState();notice('切换引擎失败：'+err.message,true);});
+  }
+};
+el('message').onkeydown=e=>{if(e.key==='Enter'&&!e.shiftKey&&!e.isComposing){e.preventDefault();send()}};
+el('send').onclick=send;el('clear').onclick=()=>reset(true);el('stop').onclick=()=>{window.uiSfx?.play('back');stop()};el('notice').onclick=()=>notice('');
+window.addEventListener('pagehide',()=>{stop();el('key').value=''});
+reset();
+fetch('/chat/config').then(r=>r.json()).then(data=>{
+  providerEnv=data.env||{deepseek:Boolean(data.configured),gemini:false};
+  providerSaved=data.saved||{deepseek:false,gemini:false};
+  providerConfig=data.providers||{deepseek:Boolean(data.configured),gemini:false};
+  syncProviderUI();
+  if(!providerConfig[currentProvider()])notice('首次使用请在设置中填写 API Key。');
+}).catch(()=>notice('本机聊天服务未连接。'));
+pollVoiceStatus();

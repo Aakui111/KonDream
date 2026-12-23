@@ -1,0 +1,62 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>KonDream · 语音台</title>
+<link rel="icon" href="/icon.svg" type="image/svg+xml">
+<link rel="stylesheet" href="/style.css">
+<script defer src="/steps.js"></script>
+<script defer src="/ui_sfx.js"></script>
+<script defer src="/app.js"></script>
+</head>
+<body>
+<header>
+  <div class="brand"><svg viewBox="0 0 40 40" aria-hidden="true"><rect width="40" height="40" rx="13" fill="#174e45"/><path d="M9 23v-5m5 10V12m6 20V8m6 17V15m5 7v-4" stroke="#d6fa9c" stroke-width="3.2" stroke-linecap="round"/></svg>KonDream <span>语音台</span></div>
+  <div id="status" role="status"><i></i><span id="phase">正在连接</span><button hidden id="wake">加载模型</button></div>
+</header>
+<main>
+  <section class="edit">
+    <div class="row"><h1>日语台词</h1><span id="length">0 / 1200</span></div>
+    <textarea id="line" lang="ja" aria-label="日语台词" maxlength="1200" spellcheck="false" placeholder="输入要朗读的日语文本">あさくらつき、また会えたね！&#10;今日も一日、お疲れさま。&#10;少し休んでから、続きをやろうね。</textarea>
+    <div class="example"><span>快听</span><button>おはよう！</button><button>おかえり！</button><button>ありがとう！</button></div>
+    <fieldset><legend>语气</legend>
+      <div id="emotions">
+        <label><input name="emotion" type="radio" value="neutral" checked><span>自然</span></label>
+        <label><input name="emotion" type="radio" value="happy"><span>开心</span></label>
+        <label><input name="emotion" type="radio" value="gentle"><span>温柔</span></label>
+        <label><input name="emotion" type="radio" value="playful"><span>俏皮</span></label>
+        <label><input name="emotion" type="radio" value="surprised"><span>惊讶</span></label>
+      </div>
+    </fieldset>
+    <div class="options">
+      <label>推理引擎<select id="inference"><option value="rust">Rust（CUDA）</option><option value="cpu">CPU（INT8）</option></select></label>
+<label>采样步数<select id="steps"><option value="16">16 步</option><option value="24" selected>24 步</option><option value="40">40 步</option></select></label>
+      <label>随机种子<input id="seed" type="number" min="0" max="2147483000" step="1" placeholder="自动"></label>
+    </div>
+    <label class="check"><input type="checkbox" id="simulate">模拟 AI 分段输入，边生成边播放</label>
+    <div class="actions"><button id="start" disabled><span>▶</span> 生成并播放</button><button id="stop" disabled>■　打断</button></div>
+    <p class="note">Ctrl + Enter 生成 · Esc 打断 · 本机合成</p>
+  </section>
+  <div class="output">
+    <section class="monitor">
+      <div class="row"><span id="state">等待输入</span><small>48 kHz　/　MONO</small></div>
+      <p id="subtitle" lang="ja">准备好了就来试试吧。</p>
+      <canvas id="wave" aria-label="播放波形"></canvas>
+      <div class="row meter"><span>口型开合</span><progress max="1" value="0" id="mouth"></progress><span id="amount">0.00</span></div>
+      <div class="stats">
+        <div><span>首段就绪</span><strong id="first">—</strong></div>
+        <div><span>合成用时</span><strong id="elapsed">—</strong></div>
+        <div><span>语音时长</span><strong id="duration">—</strong></div>
+      </div>
+    </section>
+    <section class="clips">
+      <div class="row"><h2>本轮录音 <small id="count">0</small></h2><button id="save" disabled>导出完整 WAV ↓</button></div>
+      <p id="empty">每句生成后，都可以单独回放或下载。</p>
+      <ol id="results"></ol>
+    </section>
+  </div>
+</main>
+<p role="alert" id="error"></p>
+<footer><span>Irodori v5 Small　/　LoRA 3000　/　003.pt</span><span id="device">首次加载需要一些时间</span></footer>
+</body></html>

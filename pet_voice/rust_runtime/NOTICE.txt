@@ -1,0 +1,5 @@
+Source identified by project owner: https://github.com/HELPMEEADICE/Irodori-RSVK-TTS-v5-Small
+Distribution: irodori-both-windows-x86_64.7z (CLI 0.1.0)
+Archive SHA256: 254D09F2BCE13B604FC614A4A64809DD52C721B306DB0A9B7A29DC52698C4999
+Exact source commit not verified. Package notices and license in licenses/.
+docs/config.yaml is the package example. Active config.yaml preserves the local merged voice.
