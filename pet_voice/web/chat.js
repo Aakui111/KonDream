@@ -1,15 +1,6 @@
 'use strict';
 const el=id=>document.getElementById(id), dialog=document.querySelector('dialog');
 let historyText=[], transcript=[], conversationId=newConversationId(), configured=false, providerConfig={deepseek:false,gemini:false}, providerEnv={deepseek:false,gemini:false}, providerSaved={deepseek:false,gemini:false}, busy=false, modelWarming=false, playback=null;
-function updateStageStats(){
-  const replies=transcript.filter(m=>m.role==='pet');
-  el('roundCount').textContent=replies.length;
-  el('voiceCount').textContent=replies.filter(m=>m.speech).length;
-}
-new MutationObserver(()=>{
-  el('outfitCount').textContent=el('outfit').options.length;
-}).observe(el('outfit'),{childList:true});
-el('focusChat').onclick=()=>el('message').focus();
 function newConversationId(){return 'c_'+Date.now().toString(36)+'_'+Math.random().toString(36).slice(2,8)}
 async function saveTranscript(keyHeader,key){
   if(!transcript.length)return;
@@ -34,7 +25,6 @@ function renderConversation(conv){
   stop();window.avatarView?.reset();
   conversationId=conv.id;
   transcript=Array.isArray(conv.messages)?conv.messages:[];
-  updateStageStats();
   historyText=transcript.map(m=>m.text).slice(-6);
   el('log').replaceChildren();
   for(const m of transcript){
@@ -513,7 +503,6 @@ async function speak(text,p,reply){
 function reset(isNewChat=false){
   stop();window.avatarView?.reset();
   conversationId=newConversationId();transcript=[];historyText=[];
-  updateStageStats();
   el('log').replaceChildren();el('message').value='';
   if(bootedUI){
     if(isNewChat)playTransientSpeech('newChat',NEW_CHAT_LINES,{think:true,fade:false});
@@ -541,7 +530,6 @@ async function send(){
       key?{[keyHeader]:key}:{});
     historyText=[...messages,reply].slice(-6);
     transcript.push({role:'user',text},{role:'pet',text:reply,...(speech?{speech}:{})});
-    updateStageStats();
     saveTranscript(keyHeader,key);
     if(voice && playback===voice){
       if(speech){voice.waiting=waiting;await speak(speech,voice,reply);}
