@@ -4,6 +4,7 @@ const {chromium}=require('playwright'),assert=require('node:assert/strict'),path
  try{
  const page=await browser.newPage();page.setDefaultTimeout(8000);
  const errors=[];page.on('pageerror',e=>errors.push(e.message));
+ page.on('requestfailed',r=>{if(r.url().includes('/theme/game/'))errors.push(r.url())});
  await page.route('**/*',r=>{
    const url=new URL(r.request().url()),p=url.pathname;
    if(url.hostname!=='127.0.0.1')return r.abort();
@@ -62,7 +63,18 @@ if(t==='chat'){
  await page.locator('.binder-keychain').blur();
 }
 if(name)await page.screenshot({path:'outputs/界面改版/'+t+'-'+name+'.png',fullPage:t==='studio'});
-if(t==='chat'&&name){await page.locator('#message').focus();assert(await page.locator('#message').evaluate(e=>e===document.activeElement));for(let id of ['settings','historyBtn']){await page.click('#'+id);await page.waitForSelector('dialog[open]');await page.keyboard.press('Escape')}await page.evaluate(()=>document.querySelector('main').scrollTop=0)}
+if(t==='chat'&&name){
+ await page.locator('#message').focus();assert(await page.locator('#message').evaluate(e=>e===document.activeElement));
+ for(let id of ['settings','historyBtn']){
+   await page.click('#'+id);
+   const dialog=page.locator('dialog[open]');
+   await dialog.waitFor();
+   assert(await dialog.evaluate(d=>[d,d.querySelector('.dlg-body')].every(e=>e.scrollWidth<=e.clientWidth+1)),id+' overflow');
+   await dialog.screenshot({path:'outputs/界面改版/'+id+'-'+name+'.png',animations:'disabled'});
+   await page.keyboard.press('Escape');
+ }
+ await page.evaluate(()=>document.querySelector('main').scrollTop=0);
+}
 }if(t==='chat'){await page.selectOption('#outfit',{index:1});await page.waitForFunction(()=>!document.querySelector('#outfit').disabled);assert.equal(await page.locator('#outfit').inputValue(),opts[1].模型配置);console.log('换装',await page.locator('#outfit').inputValue(),await page.locator('#stageMessage').innerText())}
 }console.log(errors);assert.deepEqual(errors,[]);
 }finally{await browser.close()}})().catch(e=>{console.error(e);process.exitCode=1})

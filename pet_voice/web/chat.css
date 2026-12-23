@@ -432,26 +432,27 @@ button.binder-tab:disabled {
 
 .binder-ring {
   position: relative;
-  width: 28px;
+  width: 34px;
   height: 11px;
-  margin-left: -10px;
-  border-radius: 999px;
-  background: linear-gradient(180deg, #98c7df 0%, #ffffff 42%, #7ba3c4 100%);
-  border: 1.5px solid rgba(92, 116, 152, 0.45);
-  box-shadow: 0 2px 5px rgba(42, 62, 114, 0.22);
+  margin-left: 1px;
+  border-radius: 5px;
+  background: url('/theme/game/ring_gap.png') center / 5px 10px no-repeat,
+              url('/theme/game/ring_gloss.png') center / 100% 100% no-repeat,
+              linear-gradient(#65b6dc, #aae6ff 38%, #76c8ee 85%, #65add4);
+  box-shadow: 0 2px 3px #414b7730;
 }
-
-.binder-ring::after {
+.binder-spine { isolation: isolate; }
+.binder-ring::before, .binder-ring::after {
   content: "";
   position: absolute;
-  right: 3px;
-  top: 50%;
-  transform: translateY(-50%);
-  width: 6px;
-  height: 6px;
-  border-radius: 50%;
-  background: rgba(88, 128, 168, 0.35);
+  top: -1px;
+  width: 13px;
+  height: 13px;
+  background: url('/theme/game/ring_hole.png') center / contain no-repeat;
+  z-index: -1;
 }
+.binder-ring::before { left: -4px; }
+.binder-ring::after { right: -4px; }
 
 /* Hanging official Fubuki keychain strap on the left spine */
 .binder-keychain {
@@ -1289,21 +1290,99 @@ main {
 .game-emblem { border: 2px solid rgba(255,255,255,.85); }
 .wardrobe { bottom:19px; left:22px; }
 .chat { padding:20px 20px 20px 30px; }
-.binder-body { background:rgba(246,251,255,.64); border-color:rgba(255,255,255,.96); box-shadow:0 16px 38px rgba(48,62,123,.28), inset 0 0 0 2px rgba(86,196,239,.26); }
-.binder-body::before { content:""; position:absolute; inset:0; z-index:0; pointer-events:none; background:url('/theme/game/binder_content.png') center / 190px repeat; opacity:.16; mix-blend-mode:multiply; }
-.binder-content, .binder-spine { position:relative; z-index:1; }
-.binder-tabs { padding-left:40px; gap:4px; }
-.binder-tab { min-width:82px; background:linear-gradient(180deg,rgba(113,107,169,.94),rgba(81,75,132,.94)); border-color:rgba(255,255,255,.92); }
-.binder-tab.active { background:linear-gradient(180deg,#8d88d1,#5e5a9a); }
-.binder-content > header { background:linear-gradient(100deg,rgba(255,255,255,.88),rgba(213,246,255,.64)); }
-.binder-heading { color:var(--dream-blue-deep); }
-#log article.pet > div { border-color:rgba(255,255,255,.95); background:rgba(255,255,255,.92); box-shadow:0 5px 13px rgba(71,89,141,.15); }
-#log article.user > div { background:linear-gradient(135deg,#36c4ee,#7786e0); }
-.bar { background:rgba(255,255,255,.9); border-color:rgba(255,255,255,.96); }
-#send, .btn-primary { background:linear-gradient(135deg,#2bc2ec,#7284de); }
-dialog { background:#f5fbfe; }
-.dlg-wave { background:linear-gradient(120deg,#34c3ed,#7778c4); }
-.set-card { background:rgba(255,255,255,.78); border-color:rgba(255,255,255,.92); }
+/* Translucent cover, pale inner page and right-aligned tabs. */
+.binder-body {
+  background: #ebf7ff54;
+  border-color: #ffffffab;
+  box-shadow: 0 12px 28px #27346230, inset 0 0 0 2px #ffffff42;
+  backdrop-filter: blur(12px) saturate(.93);
+}
+.binder-content {
+  position: relative;
+  margin: 9px 9px 9px 0;
+  border: 2px solid #ffffffbd;
+  border-radius: 20px;
+  background: linear-gradient(120deg,#ffffffcf,#f8f8ff80 64%,#fff7ee99);
+  box-shadow: 0 2px 8px #464b791a;
+}
+.binder-spine {
+  background: url('/theme/game/binder_rings.png') center / 100% 100%, linear-gradient(90deg,#83d2f6,#c1efff);
+  border-right: 0;
+  z-index: 2;
+}
+.binder-tabs { padding-left:40px; gap:4px; padding-right:24px; }
+.binder-tab {
+  min-width: 88px;
+  padding-inline: 12px;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 5px;
+  background: url('/theme/game/binder_tab_gradient.png') center / 100% 100%, linear-gradient(#b6e9fc,#74c6ec);
+  color: #334c78;
+  text-shadow: 0 1px 2px #fff;
+  border-color: #ffffffe0;
+  box-shadow: inset 0 1px 2px white,0 -2px 6px #35446c26;
+}
+.binder-tab.active {
+  color:white;
+  padding-inline: 12px;
+  background:linear-gradient(#8296ee80,#5766c680),url('/theme/game/pattern_common.png') center / 118px,#6476d6;
+  text-shadow: 0 1px 3px #303277;
+}
+.binder-tab.active { --glyph:url('/theme/game/icon_comment.png'); }
+#historyBtn, #historyDialog { --glyph:url('/theme/game/icon_open_book.png'); }
+#clear { --glyph:url('/theme/game/icon_plus.png'); }
+#settings, dialog { --glyph:url('/theme/game/icon_setting.png'); }
+.tools a { --glyph:url('/theme/game/icon_mic.png'); color:#117fae; }
+.binder-tab::before, .tools a::before, .dlg-wave h2::before {
+  content:"";
+  display:inline-block;
+  width:16px;
+  height:16px;
+  background:currentColor;
+  mask:var(--glyph) center / contain no-repeat;
+}
+.tools a::before,.dlg-wave h2::before { margin-right:5px;vertical-align:-3px; }
+.binder-content > header {
+  background: url('/theme/game/binder_divider.png') center bottom / 94% 2px no-repeat;
+  border:0;
+}
+.binder-heading { font-weight:900; color:#18afe5; font-size:23px; text-shadow:0 2px white,1px 0 white,-1px 0 white; }
+#model { background:#ffffffad; color:#51567b; border-color:#fff; }
+#log {
+  scrollbar-color:#666681 #ffffffa1;
+  background:url('/theme/game/dream_park.png') center 85% / min(38%,175px) auto no-repeat;
+}
+#log article.pet > div { color:#454769; background:#fffffff2; box-shadow:0 3px 6px #544c7620; }
+#log article.pet > div.speakable { border-radius:25px; padding-block:13px; }
+#log article.user > div { background:linear-gradient(125deg,#089dd8,#5e73d3); }
+#send,.btn-primary { background:linear-gradient(120deg,#13baeab3,#009bddb3),url('/theme/game/pattern_common.png') center / 128px,#0da5de; }
+dialog { background:linear-gradient(#f2f5f9df,#eaf2f8f2),url('/theme/game/pattern_common.png') center / 224px,#abb3d0; }
+.dlg-wave { flex-shrink:0; background:transparent; box-shadow:none; isolation:isolate; }
+.dlg-wave::before {
+  content:"";
+  position:absolute;
+  inset:0 0 -5px;
+  z-index:-1;
+  background:linear-gradient(120deg,#24b6ec,#6adcff);
+  mask:url('/theme/game/corner_wave.png') left top / max(100%, 570px) 100% no-repeat;
+}
+.dlg-wave h2 { font-size:17px; }
+.dlg-wave h2::before { width:21px; height:21px; }
+.set-card { background:#ffffffed; border-color:white; }
+@media(max-width:1100px){
+  .binder-tab::before { display:none; }
+  .binder-tab { min-width:82px; }
+}
+@media(max-width:680px){
+  .binder-content { margin:4px 4px 4px 0; border-width:1px; }
+  .binder-heading { font-size:17px; }
+  .binder-content > header { padding-inline:10px; gap:4px; }
+  #model { font-size:10px; padding-inline:5px; max-width:60%; overflow:hidden; text-overflow:ellipsis; }
+  .tools { gap:4px; font-size:11px; }
+  .tools a::before { display:none; }
+}
 @media (max-width: 900px) {
   main { grid-template-columns: 1fr min(420px, 52vw); }
 }

@@ -81,7 +81,7 @@ function draw(clip, offset = 0) {
   for (let i=0; i<bars; i++) {
     const height = clip ? Math.max(1,clip.bars[i]*(h-6)) : 1;
     const x = (i+.5)*w/bars;
-    ctx.strokeStyle = i/bars < played ? '#d7fb9c' : '#5b877b';
+    ctx.strokeStyle = i/bars < played ? '#85f6ff' : '#a7c9eb';
     ctx.beginPath(); ctx.moveTo(x,(h-height)/2); ctx.lineTo(x,(h+height)/2); ctx.stroke();
   }
   const level = clip && offset < clip.seconds ? clip.mouth[Math.floor(offset * clip.mouth_hz)] || 0 : 0;
