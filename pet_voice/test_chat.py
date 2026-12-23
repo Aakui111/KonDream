@@ -22,6 +22,20 @@ class ReplyTests(unittest.IsolatedAsyncioTestCase):
         self.enterContext(patch.dict('os.environ', {'GEMINI_API_KEY':'','DEEPSEEK_API_KEY':''}))
         self.enterContext(patch('pet_voice.chat.load_key', return_value=''))
 
+    async def test_memory_http_routes(self):
+        from .server import make_app
+        transport = httpx.ASGITransport(app=make_app())
+        async with httpx.AsyncClient(transport=transport, base_url='http://127.0.0.1') as client:
+            with patch('pet_voice.chat._summarize_messages', return_value='喜欢蓝色'):
+                preview = await client.post('/chat/memory/import', json={'messages':['我喜欢蓝色']})
+            self.assertEqual(preview.status_code, 200)
+            self.assertEqual((await client.get('/chat/memory')).json()['items'], [])
+            saved = await client.post('/chat/memory/confirm', json={'text':preview.json()['draft']})
+            self.assertEqual(saved.status_code, 200)
+            self.assertEqual((await client.get('/chat/memory')).json()['items'][0]['text'], '喜欢蓝色')
+            removed = await client.delete('/chat/memory/' + saved.json()['id'])
+            self.assertTrue(removed.json()['deleted'])
+
     async def test_memory_import(self):
         req = SimpleNamespace(headers={'x-deepseek-key':'test','x-gemini-key':'test'})
         with patch.object(httpx.AsyncClient,'post',side_effect=[result('喜欢蓝色'),gemini_result('NONE')]) as api:

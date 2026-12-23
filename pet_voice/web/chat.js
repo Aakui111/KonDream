@@ -562,6 +562,9 @@ function notice(text,isError=false){
 }
 async function post(url,data,headers={},signal){
   const res=await fetch(url,{method:'POST',headers:{'Content-Type':'application/json',...headers},body:JSON.stringify(data),signal});
+  if((res.status===404||res.status===405)&&url.startsWith('/chat/memory/')){
+    throw Error('当前本机服务不支持此操作。请重启桌宠服务，保留本页后重试。');
+  }
   const result=await res.json();
   if(!res.ok) throw Error(typeof result.detail==='string'?result.detail:'请求失败，请检查设置或缩短消息。');
   return result;
