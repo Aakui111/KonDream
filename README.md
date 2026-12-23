@@ -132,3 +132,4 @@ KonDream-Lite\runtime\python.exe -E -s -B -X utf8 desktop\patch_tool.py snapshot
 - 新会话交接摘要见 项目交接.md。每次重要工作后记录日期、改动、测试结果和待办。
 - 项目源码由根目录 Git 管理，使用 git log --oneline -10 查看版本。模型、数据集、密钥和发行包按 .gitignore 规则留在本地。
 - Irodori-TTS/ 是独立嵌套仓库，由其自身 Git 管理。
+- 维护约定见 [AGENTS.md](AGENTS.md)，长任务按阶段记录，便于从其他对话接续。

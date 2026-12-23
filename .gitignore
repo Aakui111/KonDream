@@ -18,7 +18,6 @@ venv/
 *.p12
 *.pfx
 pet_voice/keystore.json
-pet_voice/keystore.py
 models/
 datasets/
 Whisper语音识别模型/
@@ -28,11 +27,7 @@ Whisper语音识别模型/
 .petservice/
 .prepare/
 work/
-Irodori-TTS/.venv/
-Irodori-TTS/.git/
-Irodori-TTS/**/__pycache__/
 pet_voice/rust_runtime/bin/
-pet_voice/rust_runtime/config.yaml
 pet_voice/rust_runtime/*.dll
 pet_voice/rust_runtime/*.exe
 .dist-stage-*/
@@ -56,8 +51,9 @@ Thumbs.db
 # Standalone upstream working repositories and large raw project assets
 /Irodori-TTS/
 /live2d/
-/outputs/
 /白上吹雪_游戏语音/
 
 # Locally built Windows launcher resource object
 /desktop/launcher_res.o
+.kondream_keys.json
+.yinqi_pet_keys.json
