@@ -101,5 +101,12 @@
     if(now-lastTick>=65){lastTick=now;play('slider')}
   });
   window.addEventListener('avatar-touched',()=>play('tap'));
-  window.uiSfx={play};
+  window.uiSfx={
+    play,
+    getVolume:()=>volume,
+    setVolume(value, persist=false){
+      setVolume(value);
+      if(persist)try{localStorage.setItem(key,String(volume))}catch{}
+    },
+  };
 })();

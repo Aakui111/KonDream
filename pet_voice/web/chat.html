@@ -4,6 +4,7 @@
 <link rel="stylesheet" href="/theme/options.css">
 <script defer src="/steps.js"></script>
 <script defer src="/ui_sfx.js"></script>
+<script defer src="/bgm.js"></script>
 <script defer src="/chat.js"></script>
 <script defer src="/live2d/pixi.min.js"></script>
 <script defer src="/live2d/unsafe-eval.min.js"></script>
@@ -32,8 +33,9 @@
   <div class="binder-shell">
     <nav class="binder-tabs" aria-label="功能页签">
       <span class="binder-tab active" aria-current="page">对话</span>
-      <button type="button" id="historyBtn" class="binder-tab">历史</button>
       <button type="button" id="clear" class="binder-tab">新对话</button>
+      <button type="button" id="musicBtn" class="binder-tab">音乐</button>
+      <button type="button" id="historyBtn" class="binder-tab">历史</button>
       <button type="button" id="settings" class="binder-tab">设置</button>
     </nav>
     <div class="binder-body">
@@ -54,14 +56,40 @@
       <div class="binder-content">
         <header>
           <span class="binder-heading">Memory</span>
-          <small id="model">DeepSeek V4.1 Flash</small>
+          <div class="bgm-mini" id="bgmMini" role="group" aria-label="背景音乐控制">
+            <span class="bgm-tag"><span class="bgm-name" id="bgmTrackLabel" title="当前背景音乐">BGM</span></span>
+            <div class="bgm-controls">
+              <button type="button" id="bgmPrev" class="bgm-ctl" aria-label="上一首背景音乐" title="上一首">
+                <svg viewBox="0 0 16 16" aria-hidden="true"><path d="M3.5 3.5h1.8v9H3.5zm9.2.6v7.8a.6.6 0 0 1-.95.49L6.4 8.5a.6.6 0 0 1 0-.98l5.35-3.9a.6.6 0 0 1 .95.48z"/></svg>
+              </button>
+              <button type="button" id="bgmToggle" class="bgm-ctl bgm-play" aria-pressed="false" aria-label="播放背景音乐" title="播放背景音乐">
+                <svg class="ic-play" viewBox="0 0 16 16" aria-hidden="true"><path d="M5 3.4v9.2a.6.6 0 0 0 .93.5l7.2-4.6a.6.6 0 0 0 0-1l-7.2-4.6A.6.6 0 0 0 5 3.4z"/></svg>
+                <svg class="ic-pause" viewBox="0 0 16 16" aria-hidden="true"><path d="M4.2 3.2h2.6v9.6H4.2zm5 0h2.6v9.6H9.2z"/></svg>
+              </button>
+              <button type="button" id="bgmNext" class="bgm-ctl" aria-label="下一首背景音乐" title="下一首">
+                <svg viewBox="0 0 16 16" aria-hidden="true"><path d="M10.7 3.5h1.8v9h-1.8zM3.3 4.1v7.8a.6.6 0 0 0 .95.49L9.6 8.5a.6.6 0 0 0 0-.98L4.25 3.62a.6.6 0 0 0-.95.48z"/></svg>
+              </button>
+              <div class="bgm-vol-wrap">
+                <button type="button" id="bgmVolBtn" class="bgm-ctl bgm-vol" aria-haspopup="true" aria-expanded="false" aria-controls="bgmVolPop" aria-label="调整背景音乐音量" title="音量">
+                  <svg class="ic-vol" viewBox="0 0 16 16" aria-hidden="true"><path d="M2.5 5.8h2.6l3.3-2.9a.5.5 0 0 1 .8.4v9.4a.5.5 0 0 1-.8.4L5.1 10.2H2.5a.7.7 0 0 1-.7-.7v-3a.7.7 0 0 1 .7-.7zm8.5.1a.6.6 0 0 1 .85 0 3.2 3.2 0 0 1 0 4.2.6.6 0 1 1-.88-.8 2 2 0 0 0 0-2.6.6.6 0 0 1 .03-.8zm1.9-1.9a.6.6 0 0 1 .85 0 5.8 5.8 0 0 1 0 8 .6.6 0 1 1-.88-.82 4.6 4.6 0 0 0 0-6.36.6.6 0 0 1 .03-.82z"/></svg>
+                  <svg class="ic-mute" viewBox="0 0 16 16" aria-hidden="true"><path d="M2.5 5.8h2.6l3.3-2.9a.5.5 0 0 1 .8.4v9.4a.5.5 0 0 1-.8.4L5.1 10.2H2.5a.7.7 0 0 1-.7-.7v-3a.7.7 0 0 1 .7-.7zm8.6.2a.6.6 0 0 1 .85 0l1.1 1.15L14.15 6a.6.6 0 1 1 .85.85L13.85 8 15 9.15a.6.6 0 1 1-.85.85l-1.1-1.15L11.95 10a.6.6 0 1 1-.85-.85L12.2 8l-1.1-1.15a.6.6 0 0 1 0-.85z"/></svg>
+                </button>
+                <div id="bgmVolPop" class="bgm-vol-pop" role="dialog" aria-label="背景音乐音量" hidden>
+                  <button type="button" id="bgmMuteBtn" class="bgm-ctl bgm-vol" aria-label="静音或恢复背景音乐" title="静音 / 恢复">
+                    <svg class="ic-vol" viewBox="0 0 16 16" aria-hidden="true"><path d="M2.5 5.8h2.6l3.3-2.9a.5.5 0 0 1 .8.4v9.4a.5.5 0 0 1-.8.4L5.1 10.2H2.5a.7.7 0 0 1-.7-.7v-3a.7.7 0 0 1 .7-.7zm8.5.1a.6.6 0 0 1 .85 0 3.2 3.2 0 0 1 0 4.2.6.6 0 1 1-.88-.8 2 2 0 0 0 0-2.6.6.6 0 0 1 .03-.8z"/></svg>
+                    <svg class="ic-mute" viewBox="0 0 16 16" aria-hidden="true"><path d="M2.5 5.8h2.6l3.3-2.9a.5.5 0 0 1 .8.4v9.4a.5.5 0 0 1-.8.4L5.1 10.2H2.5a.7.7 0 0 1-.7-.7v-3a.7.7 0 0 1 .7-.7zm8.6.2a.6.6 0 0 1 .85 0l1.1 1.15L14.15 6a.6.6 0 1 1 .85.85L13.85 8 15 9.15a.6.6 0 1 1-.85.85l-1.1-1.15L11.95 10a.6.6 0 1 1-.85-.85L12.2 8l-1.1-1.15a.6.6 0 0 1 0-.85z"/></svg>
+                  </button>
+                  <input type="range" id="miniBgmVolume" min="0" max="100" step="5" value="35" aria-label="背景音乐音量">
+                  <span id="miniBgmVolumeVal">35%</span>
+                </div>
+              </div>
+            </div>
+          </div>
         </header>
         <section id="log" role="log"></section>
         <div id="notice" role="status"></div>
         <footer>
           <div class="tools">
-            <label><input type="checkbox" id="jp" checked>中文回复 · 同步播放日语语音</label>
-            <button type="button" id="stop" hidden>停止朗读</button>
             <a href="/studio" target="_blank" rel="noopener">语音台 ↗</a>
           </div>
           <div class="bar">
@@ -104,7 +132,7 @@
     </div>
     <div class="dlg-foot">
       <button type="button" id="forget" class="btn-outline">清除密钥</button>
-      <button type="submit" id="apply" class="btn-primary">完成</button>
+      <button type="submit" id="apply" class="btn-primary">保存</button>
     </div>
   </form>
 </dialog>
@@ -114,17 +142,21 @@
     <button type="button" class="dlg-close" aria-label="关闭">×</button>
   </div>
   <div class="dlg-body">
-    <h3 class="option-title import-title">让吹雪了解我</h3>
+    <h3 class="option-title import-title" id="importTitle">导入记忆</h3>
     <div class="set-card memory-import">
-      <p class="import-note">粘贴个人介绍或聊天记录，也可以选择文件。群聊请用「昵称：发言」或 QQ 时间戳格式。</p>
+      <div class="import-target" role="tablist" aria-label="记忆对象">
+        <button type="button" role="tab" id="importTargetUser" data-target="user" aria-selected="true" class="active">让吹雪了解我</button>
+        <button type="button" role="tab" id="importTargetFubuki" data-target="fubuki" aria-selected="false">关于白上吹雪</button>
+      </div>
+      <p class="import-note" id="importDesc">粘贴个人介绍或聊天记录，也可以选择文件。群聊请用「昵称：发言」或 QQ 时间戳格式。</p>
       <input type="file" id="memoryImportFile" accept=".json,.jsonl,.txt,.md,application/json,text/plain,text/markdown" hidden>
       <div class="import-actions">
         <button type="button" id="memoryImportPick" class="btn-outline">选择文件</button>
         <span id="memoryImportName" class="import-name">尚未选择文件</span>
       </div>
       <textarea id="importSource" rows="3" aria-label="个人介绍或聊天记录" placeholder="我喜欢……也可以直接粘贴聊天记录"></textarea>
-      <label id="personalRow"><input type="checkbox" id="personalOnly">全文都是我的个人介绍</label>
-      <label id="speakerRow" hidden>哪位是你？<select id="importSpeaker"></select></label>
+      <label id="personalRow"><input type="checkbox" id="personalOnly"><span id="personalLabel">全文都是我的个人介绍</span></label>
+      <label id="speakerRow" hidden><span id="speakerLabel">哪位是你？</span><select id="importSpeaker"></select></label>
       <details id="importPreview" hidden><summary>核对将发送的内容</summary><pre></pre></details>
       <p id="memoryImportStatus" class="import-status" role="status">支持 JSON、JSONL、TXT 和 Markdown。</p>
       <div class="import-actions">
@@ -133,8 +165,8 @@
         <button type="button" id="importStop" class="btn-outline" hidden>停止</button>
       </div>
       <div id="importReview" hidden>
-        <label>确认吹雪要记住的内容（可修改）<textarea id="importDraft" rows="5"></textarea></label>
-        <p class="import-note">保存到本机后，后续云端聊天会参考这条记忆。</p>
+        <label><span id="importReviewLabel">确认吹雪要记住的内容（可修改）</span><textarea id="importDraft" rows="5"></textarea></label>
+        <p class="import-note">保存到本机后，后续云端聊天会参考这条记忆。请勿导入来源不明的文件；如人设异常可在下方删除对应记忆。</p>
         <button type="button" class="btn-primary" id="importSave">保存到长期记忆</button>
       </div>
     </div>
@@ -146,7 +178,60 @@
     <p id="memoryEmpty" hidden>暂无长期记忆。</p>
   </div>
   <div class="dlg-foot">
-    <button type="button" id="historyClose" class="btn-primary">关闭</button>
+    <button type="button" id="historyClose" class="btn-primary">保存</button>
   </div>
 </dialog>
+<dialog id="musicDialog" aria-labelledby="musicTitle">
+  <div class="dlg-wave">
+    <h2 id="musicTitle">音乐播放器</h2>
+    <button type="button" class="dlg-close" aria-label="关闭">×</button>
+  </div>
+  <div class="dlg-body">
+    <h3 class="option-title bgm-title">正在播放</h3>
+    <div class="set-card music-now-card">
+      <div class="music-now-head">
+        <div class="music-now-meta">
+          <strong id="musicNowName">白上吹雪专属主题</strong>
+          <span id="musicNowBadge" class="bgm-src-tag is-builtin">游戏内</span>
+        </div>
+        <div class="music-transport" role="group" aria-label="播放控制">
+          <button type="button" id="musicPrev" class="bgm-ctl" aria-label="上一首" title="上一首">
+            <svg viewBox="0 0 16 16" aria-hidden="true"><path d="M3.5 3.5h1.8v9H3.5zm9.2.6v7.8a.6.6 0 0 1-.95.49L6.4 8.5a.6.6 0 0 1 0-.98l5.35-3.9a.6.6 0 0 1 .95.48z"/></svg>
+          </button>
+          <button type="button" id="musicPlayBtn" class="bgm-ctl bgm-play" aria-pressed="false" aria-label="播放背景音乐" title="播放">
+            <svg class="ic-play" viewBox="0 0 16 16" aria-hidden="true"><path d="M5 3.4v9.2a.6.6 0 0 0 .93.5l7.2-4.6a.6.6 0 0 0 0-1l-7.2-4.6A.6.6 0 0 0 5 3.4z"/></svg>
+            <svg class="ic-pause" viewBox="0 0 16 16" aria-hidden="true"><path d="M4.2 3.2h2.6v9.6H4.2zm5 0h2.6v9.6H9.2z"/></svg>
+          </button>
+          <button type="button" id="musicNext" class="bgm-ctl" aria-label="下一首" title="下一首">
+            <svg viewBox="0 0 16 16" aria-hidden="true"><path d="M10.7 3.5h1.8v9h-1.8zM3.3 4.1v7.8a.6.6 0 0 0 .95.49L9.6 8.5a.6.6 0 0 0 0-.98L4.25 3.62a.6.6 0 0 0-.95.48z"/></svg>
+          </button>
+        </div>
+      </div>
+      <label class="option-row">循环模式<select id="bgmMode"><option value="single">单曲循环</option><option value="list">列表循环</option><option value="shuffle">随机播放</option></select></label>
+      <label class="volume-row">背景音乐 <span id="musicVolumeVal">35%</span><input type="range" id="musicVolume" min="0" max="100" step="5" value="35"></label>
+    </div>
+    <h3 class="option-title music-list-title">播放列表与排序 <small id="musicCountLabel">8 首</small></h3>
+    <div class="set-card bgm-card">
+      <div class="bgm-actions">
+        <button type="button" id="bgmImportBtn" class="btn-primary">导入本地音乐</button>
+        <input type="file" id="bgmImportFile" accept=".mp3,.ogg,.opus,.wav,.m4a,.aac,.flac,.webm,audio/*" multiple hidden>
+      </div>
+      <p id="bgmImportStatus" class="import-status" role="status">支持多选导入 MP3/OGG/WAV/M4A/FLAC（最大 25 MB）；点击 ↑↓ 或拖拽可调整播放顺序。</p>
+      <ul id="bgmTrackList"></ul>
+      <p id="bgmEmpty" hidden>播放列表为空，请导入本地音乐或从下方「游戏 BGM」栏添加。</p>
+    </div>
+    <h3 class="option-title game-bgm-title">游戏 BGM <small id="gameBgmCount">全部已在歌单中</small></h3>
+    <div class="set-card bgm-card" id="gameBgmCard">
+      <div class="bgm-actions">
+        <button type="button" id="bgmRestoreBtn" class="btn-outline" hidden>全部加入歌单</button>
+      </div>
+      <ul id="bgmLibraryList"></ul>
+      <p id="gameBgmEmpty">内置游戏 BGM 当前均已在歌单中；从上方歌单删除后会回退到这里。</p>
+    </div>
+  </div>
+  <div class="dlg-foot">
+    <button type="button" id="musicClose" class="btn-primary">保存</button>
+  </div>
+</dialog>
+<div id="saveToast" class="save-toast" role="status" aria-live="polite" hidden>保存成功</div>
 </div></main></body></html>

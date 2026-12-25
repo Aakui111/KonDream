@@ -10,22 +10,72 @@
   let looking = false, lookTargetX = 0, lookTargetY = 0, lookX = 0, lookY = 0;
   let downX = 0, downY = 0, downAt = 0, lastTapAt = 0;
 
-  // Hit zones mapped to the visible half-body framing inside #stage canvas.
-  function hitPart(nx, ny) {
-    const dx = Math.abs(nx - 0.5);
-    if (dx <= 0.11 && ny >= 0.02 && ny < 0.145) return 'ahoge';
-    if (dx >= 0.08 && dx <= 0.31 && ny >= 0.04 && ny < 0.27) return 'ears';
-    if (dx <= 0.06 && ny >= 0.315 && ny < 0.39) return 'mouth';
-    if (dx <= 0.19 && ny >= 0.13 && ny < 0.415) return 'head';
-    if (dx <= 0.13 && ny >= 0.47 && ny < 0.65) return 'chest';
-    if (dx <= 0.085 && ny >= 0.67 && ny < 0.85) return 'navel';
-    if (dx >= 0.15 && dx <= 0.47 && ny >= 0.45 && ny < 0.96) return 'arms';
-    if (dx <= 0.22 && ny >= 0.85 && ny < 0.99) return 'lower';
-    if (dx <= 0.22 && ny >= 0.41 && ny < 0.96) return 'body';
-    return null;
+  function isModelPixelHit(cx, cy) {
+    if (!model || !model.width || !model.height) return false;
+    const minX = model.x - model.width * 0.5;
+    const maxX = model.x + model.width * 0.5;
+    if (cx < minX || cx > maxX || cy < model.y || cy > model.y + model.height) return false;
+    const gl = app?.renderer?.gl;
+    const cr = canvas.getBoundingClientRect();
+    if (!gl || !cr.width || !cr.height || !canvas.width || !canvas.height) return true;
+    try {
+      app.renderer.render(app.stage);
+      const sx = canvas.width / cr.width;
+      const sy = canvas.height / cr.height;
+      const px = Math.round(cx * sx);
+      const py = Math.round(canvas.height - 1 - cy * sy);
+      const rad = Math.max(2, Math.round(2 * sx));
+      const x0 = Math.max(0, px - rad);
+      const y0 = Math.max(0, py - rad);
+      const x1 = Math.min(canvas.width - 1, px + rad);
+      const y1 = Math.min(canvas.height - 1, py + rad);
+      const rw = x1 - x0 + 1;
+      const rh = y1 - y0 + 1;
+      if (rw <= 0 || rh <= 0) return false;
+      const pixels = new Uint8Array(rw * rh * 4);
+      gl.readPixels(x0, y0, rw, rh, gl.RGBA, gl.UNSIGNED_BYTE, pixels);
+      for (let i = 3; i < pixels.length; i += 4) {
+        if (pixels[i] >= 24) return true;
+      }
+      return false;
+    } catch {
+      return true;
+    }
+  }
+
+  // Hit zones mapped to model-local coordinates after pixel-level alpha hit testing.
+  function hitPart(cx, cy) {
+    if (!model || !model.width || !model.height) return null;
+    if (!isModelPixelHit(cx, cy)) return null;
+    const dx = Math.abs(cx - model.x) / model.width;
+    const my = (cy - model.y) / model.height;
+    if (dx <= 0.070 && my >= 0.035 && my < 0.105) return 'ahoge';
+    if (dx >= 0.050 && dx <= 0.205 && my >= 0.045 && my < 0.165) return 'ears';
+    if (dx <= 0.040 && my >= 0.180 && my < 0.220) return 'mouth';
+    if (dx <= 0.125 && my >= 0.090 && my < 0.232) return 'head';
+    if (dx <= 0.085 && my >= 0.252 && my < 0.345) return 'chest';
+    if (dx <= 0.055 && my >= 0.348 && my < 0.438) return 'navel';
+    if (dx >= 0.092 && dx <= 0.320 && my >= 0.240 && my < 0.515) return 'arms';
+    if (dx <= 0.155 && my >= 0.438 && my < 0.650) return 'lower';
+    if (dx <= 0.145 && my >= 0.225 && my < 0.500) return 'body';
+    if (my < 0.232) return dx >= 0.075 ? 'ears' : 'head';
+    if (my >= 0.438) return 'lower';
+    return dx >= 0.095 ? 'arms' : 'body';
   }
 
   function updateLookTarget(e) {
+    if (model && model.width && model.height) {
+      const cr = canvas.getBoundingClientRect();
+      if (!cr.width || !cr.height) return;
+      const headX = model.x;
+      const headY = model.y + model.height * 0.185;
+      const span = Math.max(model.width * 0.42, 220);
+      const nx = (e.clientX - cr.left - headX) / span;
+      const ny = (headY - (e.clientY - cr.top)) / span;
+      lookTargetX = Math.max(-1, Math.min(1, nx * 1.15));
+      lookTargetY = Math.max(-1, Math.min(1, ny * 1.25));
+      return;
+    }
     const rect = stage.getBoundingClientRect();
     if (!rect.width || !rect.height) return;
     // Anchor slightly above center near the character's head/eyes.
@@ -56,11 +106,11 @@
     const dist = Math.hypot(e.clientX - downX, e.clientY - downY);
     stopLooking();
     if (elapsed < 320 && dist < 10 && performance.now() - lastTapAt > 800 && model) {
-      const rect = stage.getBoundingClientRect();
-      if (rect.width && rect.height) {
-        const nx = (e.clientX - rect.left) / rect.width;
-        const ny = (e.clientY - rect.top) / rect.height;
-        const part = hitPart(nx, ny);
+      const cr = canvas.getBoundingClientRect();
+      if (cr.width && cr.height) {
+        const cx = e.clientX - cr.left;
+        const cy = e.clientY - cr.top;
+        const part = hitPart(cx, cy);
         if (part) {
           lastTapAt = performance.now();
           window.dispatchEvent(new CustomEvent('avatar-touched', {detail: {part}}));
@@ -106,7 +156,7 @@
     holding = next !== 'Idle' && !!audio;
     animate(smooth);
   }
-  function reset(delayMs = 0) {
+  function reset(delayMs = 0, smooth = false) {
     clearTimeout(timer);
     voice = null;
     if (delayMs > 0 && pose !== 'Idle') {
@@ -117,7 +167,7 @@
       }, delayMs);
     } else {
       holding = false;
-      setPose('Idle');
+      setPose('Idle', null, Boolean(smooth) && pose !== 'Idle');
     }
   }
   window.avatarView = {

@@ -142,16 +142,23 @@ function setImportStatus(text, state=''){
 }
 function renderMemoryEntry(m){
   const li=document.createElement('li');
+  const wrap=document.createElement('div');wrap.className='mem-item';
+  const cid=String(m.conv_id||'');
+  if(cid.startsWith('fubuki_')||cid.startsWith('import_')){
+    const tag=document.createElement('em');
+    tag.className='mem-tag '+(cid.startsWith('fubuki_')?'is-fubuki':'is-user');
+    tag.textContent=cid.startsWith('fubuki_')?'吹雪记忆':'关于我';
+    wrap.append(tag);
+  }
   const span=document.createElement('span');span.textContent=m.text||'';
+  wrap.append(span);
   const del=document.createElement('button');del.type='button';del.className='hist-del';del.textContent='删除';
-  del.onclick=async()=>{
-    try{
-      const res=await fetch('/chat/memory/'+m.id,{method:'DELETE'});
-      if(!res.ok||!(await res.json()).deleted)throw Error();
-      li.remove();if(!el('memoryList').children.length)el('memoryEmpty').hidden=false;
-    }catch{del.textContent='重试删除'}
+  del.onclick=()=>{
+    historyPending.deletedMems.push(m.id);
+    li.remove();
+    if(!el('memoryList').children.length)el('memoryEmpty').hidden=false;
   };
-  li.append(span,del);return li;
+  li.append(wrap,del);return li;
 }
 async function loadMemoryList(){
   const memList=el('memoryList'),memEmpty=el('memoryEmpty');
@@ -163,8 +170,35 @@ async function loadMemoryList(){
     for(const m of mems)memList.append(renderMemoryEntry(m));
   }catch{memEmpty.hidden=false}
 }
+let historyPending={deletedConvs:[],deletedMems:[]},historyCommitted=false;
+let settingsSnapshot=null,settingsCommitted=false;
+function captureSettingsSnapshot(){
+  settingsSnapshot={
+    choice:el('choice').value,
+    inference:el('inference').value,
+    voiceSteps:el('voiceSteps').value,
+    voiceVolume,
+    uiVolume:window.uiSfx?.getVolume?.() ?? Number(el('uiVolume')?.value||55),
+  };
+  settingsCommitted=false;
+}
+function restoreSettingsSnapshot(){
+  if(!settingsSnapshot)return;
+  const s=settingsSnapshot;
+  el('choice').value=s.choice;
+  el('inference').value=s.inference;
+  el('voiceSteps').value=s.voiceSteps;
+  el('key').value='';
+  voiceVolume=s.voiceVolume;
+  syncVolumeUI();
+  if(playback?.gain)playback.gain.gain.value=voiceVolume;
+  window.uiSfx?.setVolume?.(s.uiVolume,true);
+  syncProviderUI();
+}
 async function openHistory(){
   const list=el('historyList'), empty=el('historyEmpty');
+  historyPending={deletedConvs:[],deletedMems:[]};
+  historyCommitted=false;
   list.replaceChildren();empty.hidden=true;
   resetMemoryImport();
   el('historyDialog').showModal();
@@ -193,13 +227,10 @@ async function openHistory(){
       };
       const delBtn=document.createElement('button');
       delBtn.type='button';delBtn.className='hist-del';delBtn.textContent='删除';
-      delBtn.onclick=async()=>{
-        try{
-          await fetch('/chat/history/'+item.id,{method:'DELETE'});
-          li.remove();
-          if(item.id===conversationId)reset();
-          if(!list.children.length)empty.hidden=false;
-        }catch{}
+      delBtn.onclick=()=>{
+        historyPending.deletedConvs.push(item.id);
+        li.remove();
+        if(!list.children.length)empty.hidden=false;
       };
       li.append(openBtn,delBtn);list.append(li);
     }
@@ -207,14 +238,67 @@ async function openHistory(){
 }
 const sourceBox=el('importSource'),speaker=el('importSpeaker'),build=el('memoryImportBuild');
 const localDraft=el('importLocal'),draftBox=el('importDraft'),preview=el('importPreview');
-let speakers=new Map(),batches=[],operation=null,readVersion=0,sourceFormat='';
+let speakers=new Map(),batches=[],operation=null,readVersion=0,sourceFormat='',importTarget='user';
+const IMPORT_COPY={
+  user:{
+    desc:'粘贴个人介绍或聊天记录，也可以选择文件。群聊请用「昵称：发言」或 QQ 时间戳格式。',
+    placeholder:'我喜欢……也可以直接粘贴聊天记录',
+    aria:'个人介绍或聊天记录',
+    personal:'全文都是我的个人介绍',
+    speaker:'哪位是你？',
+    choose:'请选择自己的昵称',
+    chooseHint:'请选择自己的昵称，只会提炼所选发言。',
+    wholeLabel:'按个人介绍处理，将使用全文。',
+    review:'确认吹雪要记住的内容（可修改）',
+    empty:'没有提炼出明确的个人信息，请换一段记录。',
+    saved:'已保存到长期记忆，可在下方查看或删除。',
+  },
+  fubuki:{
+    desc:'粘贴关于白上吹雪的设定、口头禅、经历、梗或相关聊天记录，也可选择文件。',
+    placeholder:'例如：白上吹雪是 hololive 1期生和 GAMERS 成员，常自称白上或 FBKing……',
+    aria:'关于白上吹雪的记忆资料',
+    personal:'全文都是关于白上吹雪的资料',
+    speaker:'选择相关发言人',
+    choose:'请选择要提取的发言人',
+    chooseHint:'请选择发言人，或勾选“全文都是关于白上吹雪的资料”。',
+    wholeLabel:'按白上吹雪资料处理，将使用全文。',
+    review:'确认要导入的白上吹雪记忆（可修改）',
+    empty:'没有提炼出明确的吹雪记忆，请换一段资料。',
+    saved:'已保存到白上吹雪记忆，后续聊天会自动参考。',
+  },
+};
+function syncImportTargetUI(){
+  const copy=IMPORT_COPY[importTarget];
+  for(const btn of [el('importTargetUser'),el('importTargetFubuki')]){
+    const on=btn.dataset.target===importTarget;
+    btn.classList.toggle('active',on);
+    btn.setAttribute('aria-selected',String(on));
+  }
+  el('importDesc').textContent=copy.desc;
+  sourceBox.placeholder=copy.placeholder;
+  sourceBox.setAttribute('aria-label',copy.aria);
+  el('personalLabel').textContent=copy.personal;
+  el('speakerLabel').textContent=copy.speaker;
+  el('importReviewLabel').textContent=copy.review;
+}
+function setImportTarget(target){
+  if(operation||importTarget===target)return;
+  importTarget=target;
+  syncImportTargetUI();
+  if(target==='fubuki'&&sourceBox.value.trim())el('personalOnly').checked=true;
+  readSource(sourceFormat);
+}
+for(const btn of [el('importTargetUser'),el('importTargetFubuki')]){
+  btn.onclick=()=>setImportTarget(btn.dataset.target);
+}
 function lockImport(controller){
   operation=controller;
-  for(const control of [sourceBox,speaker,el('personalOnly'),localDraft,el('memoryImportPick'),el('importSave'),draftBox])control.disabled=!!controller;
+  for(const control of [sourceBox,speaker,el('personalOnly'),localDraft,el('memoryImportPick'),el('importSave'),draftBox,el('importTargetUser'),el('importTargetFubuki')])control.disabled=!!controller;
   build.disabled=!!controller||!batches.length;
   el('importStop').hidden=!controller;
 }
 function selectSpeaker(){
+  const copy=IMPORT_COPY[importTarget];
   const messages=speakers.get(speaker.value)||[];
   batches=importBatches(messages);
   const text=messages.join('\n');
@@ -222,12 +306,13 @@ function selectSpeaker(){
   localDraft.hidden=!text||Array.from(text).length>600;
   build.disabled=!text;
   el('importReview').hidden=true;draftBox.value='';
-  if(!text){setImportStatus(speakers.size?'请选择自己的昵称，只会提炼所选发言。':'支持 JSON、JSONL、TXT 和 Markdown，最大 5 MB。');return}
+  if(!text){setImportStatus(speakers.size?copy.chooseHint:'支持 JSON、JSONL、TXT 和 Markdown，最大 5 MB。');return}
   const model=el('choice').selectedOptions[0].textContent;
-  const label=el('speakerRow').hidden?'按个人介绍处理，将使用全文。':'已选 '+messages.length+' 条。';
+  const label=el('speakerRow').hidden?copy.wholeLabel:'已选 '+messages.length+' 条。';
   setImportStatus(label+'共 '+Array.from(text).length+' 个字符。云端提炼会将所选内容和分批草稿发送给 '+model+'，预计 '+batches.length+' 次请求，可能产生费用。');
 }
 function readSource(format){
+  const copy=IMPORT_COPY[importTarget];
   sourceFormat=format;
   speakers=new Map();speaker.replaceChildren();el('speakerRow').hidden=true;
   selectSpeaker();
@@ -236,18 +321,21 @@ function readSource(format){
     if(el('personalOnly').checked&&sourceBox.value.trim())speakers.set('个人介绍', [sourceBox.value.trim()]);
     else speakers=parseImport(sourceBox.value,format);
     if(!speakers.size){if(sourceBox.value.trim())throw Error('没有识别到有效发言。');return}
-    speaker.add(new Option('请选择自己的昵称',''));
+    speaker.add(new Option(copy.choose,''));
     for(const [name,items] of speakers)speaker.add(new Option(name+' · '+items.length+' 条',name));
     const names=[...speakers.keys()];
     el('speakerRow').hidden=names.length===1&&names[0]==='个人介绍';
     if(el('speakerRow').hidden)speaker.value=names[0];
-    else if(names.every(n=>importedRole(n))&&names.filter(n=>importedRole(n)==='user').length===1)
+    else if(importTarget==='user'&&names.every(n=>importedRole(n))&&names.filter(n=>importedRole(n)==='user').length===1)
       speaker.value=names.find(n=>importedRole(n)==='user');
+    else if(importTarget==='fubuki'&&names.every(n=>importedRole(n))&&names.filter(n=>importedRole(n)==='pet').length===1)
+      speaker.value=names.find(n=>importedRole(n)==='pet');
     selectSpeaker();
   }catch(e){setImportStatus(e.message,'error')}
 }
 function resetMemoryImport(){
   readVersion++;operation?.abort();lockImport(null);
+  syncImportTargetUI();
   el('personalOnly').checked=false;sourceBox.value='';el('memoryImportFile').value='';el('memoryImportName').textContent='尚未选择文件';
   readSource();
 }
@@ -258,6 +346,7 @@ function reviewDraft(text){
 }
 async function buildImportedMemory(){
   if(operation||!batches.length)return;
+  const copy=IMPORT_COPY[importTarget];
   const provider=currentProvider(),key=activeKeyInput().value.trim(),model=el('choice').value;
   if(!providerConfig[provider]&&!key){setImportStatus('请先在设置中配置当前模型的 API Key。','error');return}
   const header=provider==='gemini'?'X-Gemini-Key':'X-DeepSeek-Key';
@@ -267,24 +356,25 @@ async function buildImportedMemory(){
   try{
     for(const [index,messages] of batches.entries()){
       setImportStatus('正在提炼第 '+(index+1)+' / '+batches.length+' 批…');
-      const result=await post('/chat/memory/import',{model,messages,draft},key?{[header]:key}:{},controller.signal);
+      const result=await post('/chat/memory/import',{model,messages,draft,target:importTarget},key?{[header]:key}:{},controller.signal);
       if(controller.signal.aborted)return;
       if(typeof result.draft!=='string')throw Error('请重启本机聊天服务后重试。');
       draft=result.draft;
     }
     if(draft)reviewDraft(draft);
-    else setImportStatus('没有提炼出明确的个人信息，请换一段记录。');
+    else setImportStatus(copy.empty);
   }catch(e){if(operation===controller)setImportStatus(controller.signal.aborted?'已停止，未保存记忆。':e.message,'error')}
   finally{if(operation===controller)lockImport(null)}
 }
 el('importSave').onclick=async()=>{
+  const copy=IMPORT_COPY[importTarget];
   const text=draftBox.value.trim();
   if(!text||Array.from(text).length>600){setImportStatus('请填写 1 至 600 字的记忆。','error');return}
   const controller=new AbortController();lockImport(controller);el('importStop').hidden=true;
   try{
-    await post('/chat/memory/confirm',{text});
+    await post('/chat/memory/confirm',{text,target:importTarget});
     if(operation!==controller)return;
-    resetMemoryImport();setImportStatus('已保存到长期记忆，可在下方查看或删除。','success');
+    resetMemoryImport();setImportStatus(copy.saved,'success');
     await loadMemoryList();
   }catch(e){if(operation===controller)setImportStatus(e.message,'error')}
   finally{if(operation===controller)lockImport(null)}
@@ -433,7 +523,7 @@ function pickLine(key,list){
 }
 function playTransientSpeech(key,list,{think=false,fade=true}={}){
   const line=pickLine(key,list);
-  if(busy||modelWarming||!bootedUI||!el('jp').checked){
+  if(busy||modelWarming||!bootedUI){
     if(!fade)add(line.zh,false,line.ja);
     return;
   }
@@ -485,7 +575,7 @@ function queueAutoplayRetry(line,row){
   document.addEventListener('keydown',retry,true);
 }
 function tryAutoGreet(){
-  if(autoGreeted||!bootedUI||busy||playback||!el('jp').checked)return;
+  if(autoGreeted||!bootedUI||busy||playback)return;
   autoGreeted=true;
   if(bootRestored){
     const line=WELCOME_BACK_LINES[Math.floor(Math.random()*WELCOME_BACK_LINES.length)];
@@ -569,34 +659,56 @@ async function post(url,data,headers={},signal){
   if(!res.ok) throw Error(typeof result.detail==='string'?result.detail:'请求失败，请检查设置或缩短消息。');
   return result;
 }
+function clearBubbleState(p){
+  const b=p?.bubble;
+  if(!b)return;
+  b.classList.remove('is-playing','is-paused','is-loading');
+  b.setAttribute('aria-pressed','false');
+  b.title='点击播放日语语音';
+}
 function add(text,user=false,read=false){
   const row=document.createElement('article'), bubble=document.createElement('div');
   row.className=user?'user':'pet'; bubble.textContent=text; row.append(bubble);
   if(read){
     bubble.classList.add('speakable');
     bubble.setAttribute('role','button');
+    bubble.setAttribute('aria-pressed','false');
     bubble.tabIndex=0;
     bubble.title='点击播放日语语音';
-    bubble.setAttribute('aria-label',text+'（点击播放日语语音）');
-    const play=()=>{if(!busy&&!modelWarming){window.uiSfx?.play('tap');speak(read,prepare(),text)}};
-    bubble.onclick=()=>{if(!window.getSelection()?.toString())play()};
-    bubble.onkeydown=e=>{if(e.key==='Enter'||e.key===' '){e.preventDefault();play()}};
+    bubble.setAttribute('aria-label',text+'（点击播放或停止日语语音）');
+    const toggle=()=>{
+      if(busy||modelWarming)return;
+      window.uiSfx?.play('tap');
+      if(playback && playback.bubble===bubble){
+        stop(false,true);
+        return;
+      }
+      const p=prepare();
+      p.bubble=bubble;
+      bubble.classList.add('is-loading');
+      bubble.setAttribute('aria-pressed','true');
+      bubble.title='点击取消语音准备';
+      speak(read,p,text);
+    };
+    bubble.onclick=()=>{if(!window.getSelection()?.toString())toggle()};
+    bubble.onkeydown=e=>{if(e.key==='Enter'||e.key===' '){e.preventDefault();toggle()}};
   }
   el('log').append(row);el('log').scrollTop=el('log').scrollHeight;return row;
 }
-function stop(soft=false){
+function stop(soft=false,smoothReset=false){
   const p=playback;if(!p)return;
   playback=null;p.cancel.abort();p.waiting?.remove();p.waiting=null;
-  window.avatarView?.reset(soft===true?2000:0);
+  clearBubbleState(p);
+  window.avatarView?.reset(soft===true||smoothReset===true?2000:0);
+  window.bgmPlayer?.duck(false);
   p.ctx?.close().catch(()=>{});
   if(p.id)fetch('/v1/turns/'+p.id,{method:'DELETE'}).catch(()=>{});
-  el('stop').hidden=true;notice('');
+  notice('');
   if(soft===true&&p.onDone)p.onDone();
 }
 function prepare(){
   stop();
   const p=playback={cancel:new AbortController()};
-  el('stop').textContent='仅看文字';el('stop').hidden=false;
   // Resume during the send gesture, before waiting for the cloud reply.
   try{
     p.ctx=new AudioContext();
@@ -673,9 +785,17 @@ async function speak(text,p,reply){
       source.start(next);next+=buf.audio.duration;
     }
     p.waiting?.remove();p.waiting=null;
+    p.started=true;
+    window.bgmPlayer?.duck(true);
+    if(p.bubble){
+      p.bubble.classList.remove('is-loading','is-paused');
+      p.bubble.classList.add('is-playing');
+      p.bubble.setAttribute('aria-pressed','true');
+      p.bubble.title='点击停止日语语音';
+    }
     p.onStart?.();
     window.avatarView?.react(reply,{ctx:p.ctx,clips},p.pose||null);
-    el('stop').textContent='停止朗读';notice('');
+    notice('');
   }catch(e){
     if(playback===p){const failCb=p.onFail;stop();failCb?.();notice(e.message+' 可点击气泡重试。',true)}
   }
@@ -693,20 +813,19 @@ function reset(isNewChat=false){
 async function send(){
   const input=el('message'),text=input.value.trim(),provider=currentProvider(),key=activeKeyInput().value.trim();
   if(!text||busy||modelWarming)return;
-  if(!providerConfig[provider]&&!key){syncProviderUI();dialog.showModal();return}
+  if(!providerConfig[provider]&&!key){syncProviderUI();captureSettingsSnapshot();dialog.showModal();return}
   if(key&&!/^[!-~]+$/.test(key)){notice('密钥格式不正确。',true);return}
   window.uiSfx?.play('tap_big');
   stop();busy=true;input.readOnly=true;notice('');
-  for(const id of ['send','historyBtn','clear','settings','jp'])el(id).disabled=true;
+  for(const id of ['send','historyBtn','clear','settings'])el(id).disabled=true;
   window.avatarView?.think();
-  const jp=el('jp').checked;
-  const voice=jp?prepare():null;
+  const voice=prepare();
   const sent=add(text,true);input.value='';const waiting=makeWaiting();
   try{
     let messages=[...historyText.slice(-6),text];
     while(messages.length>1&&new TextEncoder().encode(JSON.stringify(messages)).length>4000)messages.splice(0,2);
     const keyHeader=provider==='gemini'?'X-Gemini-Key':'X-DeepSeek-Key';
-    const {reply,speech}=await post('/chat/send',{messages,language:jp?'zh_ja':'zh',model:el('choice').value},
+    const {reply,speech}=await post('/chat/send',{messages,language:'zh_ja',model:el('choice').value},
       key?{[keyHeader]:key}:{});
     historyText=[...messages,reply].slice(-6);
     transcript.push({role:'user',text},{role:'pet',text:reply,...(speech?{speech}:{})});
@@ -716,12 +835,19 @@ async function send(){
       else {stop();notice('未收到有效日语台词，本轮仅显示中文。')}
     }
     waiting.remove();
-    add(reply,false,speech);
+    const row=add(reply,false,speech);
+    const bubble=row.firstElementChild;
+    if(voice && playback===voice && voice.started && bubble?.classList.contains('speakable')){
+      voice.bubble=bubble;
+      bubble.classList.add('is-playing');
+      bubble.setAttribute('aria-pressed','true');
+      bubble.title='点击停止日语语音';
+    }
     if(!playback)window.avatarView?.react(reply);
   }catch(e){
     stop();window.avatarView?.reset();sent.remove();waiting.remove();input.value=text;notice('发送失败：'+e.message,true);
   }finally{
-    busy=false;input.readOnly=false;for(const id of ['historyBtn','clear','settings','jp'])el(id).disabled=false;syncSendState();
+    busy=false;input.readOnly=false;for(const id of ['historyBtn','clear','settings'])el(id).disabled=false;syncSendState();
     input.focus();
   }
 }
@@ -730,11 +856,51 @@ el('volume').oninput=()=>{
   voiceVolume=Number(el('volume').value)/100;
   syncVolumeUI();
   if(playback?.gain)playback.gain.gain.value=voiceVolume;
-  try{localStorage.setItem(volumeKey,String(voiceVolume))}catch{}
 };
+let saveToastHideTimer=null,saveToastOutTimer=null;
+function showSaveToast(text='保存成功'){
+  const toast=el('saveToast');
+  if(!toast)return;
+  clearTimeout(saveToastHideTimer);
+  clearTimeout(saveToastOutTimer);
+  toast.textContent=text;
+  toast.hidden=false;
+  toast.classList.remove('is-visible');
+  void toast.offsetWidth;
+  toast.classList.add('is-visible');
+  saveToastHideTimer=setTimeout(()=>{
+    toast.classList.remove('is-visible');
+    saveToastOutTimer=setTimeout(()=>{toast.hidden=true;},260);
+  },1800);
+}
+window.showSaveToast=showSaveToast;
 el('historyBtn').onclick=openHistory;
-el('historyClose').onclick=()=>el('historyDialog').close();
-el('historyDialog').addEventListener('close',resetMemoryImport);
+el('historyClose').onclick=async()=>{
+  const saveBtn=el('historyClose');
+  saveBtn.disabled=true;
+  try{
+    const convs=[...historyPending.deletedConvs];
+    const mems=[...historyPending.deletedMems];
+    historyPending={deletedConvs:[],deletedMems:[]};
+    for(const cid of convs){
+      try{
+        await fetch('/chat/history/'+cid,{method:'DELETE'});
+        if(cid===conversationId)reset();
+      }catch{}
+    }
+    for(const mid of mems){
+      try{await fetch('/chat/memory/'+mid,{method:'DELETE'});}catch{}
+    }
+    historyCommitted=true;
+    el('historyDialog').close();
+    showSaveToast('保存成功');
+  }finally{saveBtn.disabled=false;}
+};
+el('historyDialog').addEventListener('close',()=>{
+  if(!historyCommitted)historyPending={deletedConvs:[],deletedMems:[]};
+  historyCommitted=false;
+  resetMemoryImport();
+});
 el('memoryImportPick').onclick=()=>el('memoryImportFile').click();
 el('memoryImportFile').onchange=async e=>{
   const file=e.target.files[0];if(!file)return;
@@ -756,8 +922,14 @@ el('choice').onchange=()=>{el('key').value='';syncProviderUI()};
 el('settings').onclick=()=>{
   syncProviderUI();
   el('memory').textContent='释放后下次朗读会重新加载，聊天记录保留。';
+  captureSettingsSnapshot();
   dialog.showModal();
 };
+dialog.addEventListener('close',()=>{
+  if(!settingsCommitted)restoreSettingsSnapshot();
+  settingsCommitted=false;
+  settingsSnapshot=null;
+});
 el('release').onclick=async()=>{
   el('release').disabled=true;
   el('memory').textContent='正在释放…';
@@ -781,8 +953,10 @@ dialog.querySelector('form').onsubmit=async e=>{
     try{await persistKey(provider,true);}catch(err){notice(err.message,true);return;}
   }
   syncProviderUI();
-  el('model').textContent=el('choice').selectedOptions[0].textContent;
-  dialog.dataset.sound='tap_big';dialog.close();notice('');el('message').focus();
+  try{localStorage.setItem(volumeKey,String(voiceVolume))}catch{}
+  if(el('uiVolume'))window.uiSfx?.setVolume?.(Number(el('uiVolume').value),true);
+  settingsCommitted=true;
+  dialog.dataset.sound='tap_big';dialog.close();notice('');showSaveToast('保存成功');el('message').focus();
   const nextEngine=voiceOptions.engine.value;
   if(activeEngine&&nextEngine!==activeEngine){
     stop();
@@ -803,7 +977,7 @@ if(keychain){
   keychain.onkeydown=e=>{if(e.key==='Enter'||e.key===' '){e.preventDefault();jiggle()}};
   keychain.onanimationend=e=>{if(e.animationName==='strap-jiggle')keychain.classList.remove('is-jiggling')};
 }
-el('send').onclick=send;el('clear').onclick=()=>reset(true);el('stop').onclick=()=>{window.uiSfx?.play('back');stop()};el('notice').onclick=()=>notice('');
+el('send').onclick=send;el('clear').onclick=()=>reset(true);el('notice').onclick=()=>notice('');
 window.addEventListener('pagehide',()=>{stop();el('key').value=''});
 reset();
 fetch('/chat/config').then(r=>r.json()).then(data=>{

@@ -13,6 +13,7 @@ from concurrent.futures import ThreadPoolExecutor
 from contextlib import asynccontextmanager
 from pathlib import Path
 from typing import Literal
+from urllib.parse import unquote
 
 import uvicorn
 from fastapi import FastAPI, HTTPException, Request, WebSocket
@@ -21,6 +22,11 @@ from pydantic import BaseModel, ConfigDict, Field, field_validator
 from starlette.middleware.trustedhost import TrustedHostMiddleware
 from starlette.staticfiles import StaticFiles
 
+from .bgm_store import (
+    MAX_BGM_BYTES, add_builtin_bgm, count_hidden_builtins, delete_bgm,
+    get_custom_bgm, list_bgms, list_hidden_builtins, restore_builtin_bgms,
+    save_bgm_order, save_custom_bgm,
+)
 from .chat import router as chat_router
 from .engine import Voice as RustVoice
 from .engine_types import DEFAULT_STEPS, ROOT, STEPS, Interrupted
@@ -304,10 +310,17 @@ def make_app(factory=RustVoice, *, open_url=None, chat_only=False, factories=Non
             return JSONResponse({"detail": "仅允许本机同源访问。"}, status_code=403)
         if request.method == "POST":
             length = request.headers.get("content-length", "")
-            if not length.isdecimal() or len(length) > 5 or int(length) > 16384:
-                return JSONResponse({"detail": "请求体最大为 16 KiB，请提供 Content-Length。"}, status_code=413)
-            if request.headers.get("content-type", "").split(";")[0] != "application/json":
-                return JSONResponse({"detail": "需要 application/json。"}, status_code=415)
+            if request.url.path == "/bgm/upload":
+                if not length.isdecimal() or int(length) <= 0 or int(length) > MAX_BGM_BYTES:
+                    return JSONResponse({"detail": "音频文件最大为 25 MB，请提供有效 Content-Length。"}, status_code=413)
+                ctype = request.headers.get("content-type", "").split(";")[0].strip().lower()
+                if not (ctype == "application/octet-stream" or ctype.startswith("audio/")):
+                    return JSONResponse({"detail": "请使用 audio/* 或 application/octet-stream 上传音频。"}, status_code=415)
+            else:
+                if not length.isdecimal() or len(length) > 5 or int(length) > 16384:
+                    return JSONResponse({"detail": "请求体最大为 16 KiB，请提供 Content-Length。"}, status_code=413)
+                if request.headers.get("content-type", "").split(";")[0] != "application/json":
+                    return JSONResponse({"detail": "需要 application/json。"}, status_code=415)
         response = await call_next(request)
         assets = request.url.path.startswith(("/avatar/", "/live2d/", "/theme/"))
         response.headers["Cache-Control"] = "private, no-cache" if assets else "no-store"
@@ -415,6 +428,81 @@ def make_app(factory=RustVoice, *, open_url=None, chat_only=False, factories=Non
     @app.get("/ui_sfx.js")
     async def ui_sfx_script():
         return FileResponse(STATIC / "ui_sfx.js", media_type="text/javascript")
+
+    @app.get("/bgm.js")
+    async def bgm_script():
+        return FileResponse(STATIC / "bgm.js", media_type="text/javascript")
+
+    def _bgm_payload(items=None):
+        return {
+            "items": list_bgms() if items is None else items,
+            "removed_builtins": list_hidden_builtins(),
+            "hidden_builtins": count_hidden_builtins(),
+        }
+
+    @app.get("/bgm/list")
+    async def bgm_list():
+        return _bgm_payload()
+
+    @app.put("/bgm/order")
+    async def bgm_order(request: Request):
+        try:
+            body = await request.json()
+        except ValueError:
+            raise HTTPException(400, "无效的 JSON 请求。") from None
+        ids = body.get("ids") if isinstance(body, dict) else None
+        if not isinstance(ids, list) or len(ids) > 100 or not all(isinstance(x, str) for x in ids):
+            raise HTTPException(422, "排序参数格式不正确。")
+        try:
+            items = save_bgm_order(ids)
+        except ValueError as exc:
+            raise HTTPException(422, str(exc)) from exc
+        return _bgm_payload(items)
+
+    @app.post("/bgm/add")
+    async def bgm_add(request: Request):
+        try:
+            body = await request.json()
+        except ValueError:
+            raise HTTPException(400, "无效的 JSON 请求。") from None
+        bgm_id = body.get("id") if isinstance(body, dict) else None
+        if not isinstance(bgm_id, str) or not bgm_id.strip():
+            raise HTTPException(422, "请指定有效的曲目 ID。")
+        try:
+            items = add_builtin_bgm(bgm_id.strip())
+        except KeyError as exc:
+            raise HTTPException(404, str(exc)) from exc
+        return _bgm_payload(items)
+
+    @app.post("/bgm/restore")
+    async def bgm_restore():
+        items = restore_builtin_bgms()
+        return _bgm_payload(items)
+
+    @app.post("/bgm/upload")
+    async def bgm_upload(request: Request):
+        raw_name = unquote(request.headers.get("x-bgm-name", ""))
+        raw = await request.body()
+        if not raw or len(raw) > MAX_BGM_BYTES:
+            raise HTTPException(413, "音频文件大小需在 1 字节至 25 MB 之间。")
+        try:
+            return save_custom_bgm(raw_name, raw)
+        except OverflowError as exc:
+            raise HTTPException(409, str(exc)) from exc
+        except ValueError as exc:
+            raise HTTPException(422, str(exc)) from exc
+
+    @app.get("/bgm/file/{bgm_id}")
+    async def bgm_file(bgm_id: str):
+        found = get_custom_bgm(bgm_id)
+        if not found:
+            raise HTTPException(404)
+        path, media_type = found
+        return FileResponse(path, media_type=media_type)
+
+    @app.delete("/bgm/{bgm_id}")
+    async def bgm_delete(bgm_id: str):
+        return {"deleted": delete_bgm(bgm_id)}
 
     @app.get("/style.css")
     async def css():

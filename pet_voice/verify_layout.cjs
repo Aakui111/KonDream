@@ -9,6 +9,10 @@ const {chromium}=require('playwright'),assert=require('node:assert/strict'),path
    const url=new URL(r.request().url()),p=url.pathname;
    if(url.hostname!=='127.0.0.1')return r.abort();
 
+   if(p==='/bgm/list')return r.fulfill({json:{items:[
+     {id:'builtin_fubuki_theme',name:'白上吹雪专属主题',source:'builtin',url:'/theme/bgm/fubuki_theme.ogg'},
+     {id:'builtin_house_noon',name:'吹雪小屋 · 白天',source:'builtin',url:'/theme/bgm/house_noon.ogg'}
+   ]}});
    if(p.startsWith('/chat/')||p.startsWith('/v1/')||p==='/health')return r.fulfill({json:{items:[],configured:true,status:'idle',reply:'测试'}});
    return r.fulfill({path:path.join(__dirname,'web',p==='/'?'chat.html':p==='/studio'?'index.html':p)});
  });
@@ -151,7 +155,15 @@ if(t==='chat'&&(name||width===320)){
  assert.equal(calls.at(-1).draft,'喜欢蓝色');
  await page.fill('#importDraft','喜欢浅蓝色');await page.click('#importSave');
  await page.waitForSelector('#memoryImportStatus[data-success]');
- assert.deepEqual(saved,[{text:'喜欢浅蓝色'}]);
+ assert.deepEqual(saved,[{text:'喜欢浅蓝色',target:'user'}]);
+ await page.click('#importTargetFubuki');
+ assert.equal(await page.getAttribute('#importTargetFubuki','aria-selected'),'true');
+ await page.check('#personalOnly');
+ await page.fill('#importSource','白上吹雪喜欢玉米');
+ await page.click('#importLocal');await page.locator('#importDraft').waitFor();
+ await page.click('#importSave');
+ await page.waitForSelector('#memoryImportStatus[data-success]');
+ assert.deepEqual(saved,[{text:'喜欢浅蓝色',target:'user'},{text:'白上吹雪喜欢玉米',target:'fubuki'}]);
  assert(await page.locator('#historyDialog .dlg-body').evaluate(e=>e.scrollWidth<=e.clientWidth+1),'导入区域横向溢出');
  await page.click('#historyClose');
  await page.selectOption('#outfit',{index:1});await page.waitForFunction(()=>!document.querySelector('#outfit').disabled);assert.equal(await page.locator('#outfit').inputValue(),opts[1].模型配置);console.log('换装',await page.locator('#outfit').inputValue(),await page.locator('#stageMessage').innerText())}
