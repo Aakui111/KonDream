@@ -189,3 +189,30 @@ class ReplyTests(unittest.IsolatedAsyncioTestCase):
             mock_popen.assert_called_once()
             cmd = mock_popen.call_args.args[0]
             self.assertTrue(any('start_voice_tui.py' in str(part) for part in cmd))
+
+    async def test_open_tui_portable_uses_runtime_python(self):
+        import tempfile
+        from pathlib import Path
+        from . import server as server_mod
+        with tempfile.TemporaryDirectory() as tmp:
+            base = Path(tmp)
+            runtime_py = base / 'runtime' / 'python.exe'
+            runtime_py.parent.mkdir(parents=True)
+            runtime_py.write_bytes(b'')
+            app_dir = base / 'app'
+            app_dir.mkdir(parents=True)
+            monitor = app_dir / 'portable_monitor.py'
+            monitor.write_text('# stub\n', encoding='utf8')
+            transport = httpx.ASGITransport(app=server_mod.make_app(chat_only=True))
+            async with httpx.AsyncClient(transport=transport, base_url='http://127.0.0.1:8876') as client:
+                with patch.object(server_mod, 'ROOT', app_dir), \
+                     patch.object(server_mod.sys, 'executable', r'C:\fake\KonDream.exe'), \
+                     patch('pet_voice.server.subprocess.Popen') as mock_popen:
+                    res = await client.post('/v1/open-tui', json={})
+                self.assertEqual(res.status_code, 200)
+                self.assertEqual(res.json(), {'ok': True})
+                mock_popen.assert_called_once()
+                cmd = mock_popen.call_args.args[0]
+                self.assertEqual(cmd[0], str(runtime_py))
+                self.assertNotIn('KonDream.exe', cmd[0])
+                self.assertIn(str(monitor), cmd)

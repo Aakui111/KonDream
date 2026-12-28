@@ -380,7 +380,9 @@ def make_app(factory=RustVoice, *, open_url=None, chat_only=False, factories=Non
         dev_tui = ROOT / "tools" / "start_voice_tui.py"
         flags = getattr(subprocess, "CREATE_NEW_CONSOLE", 0)
         if portable.is_file():
-            cmd = [sys.executable, "-E", "-s", "-B", "-X", "utf8", "-u", str(portable)]
+            portable_py = ROOT.parent / "runtime" / "python.exe"
+            py_exe = str(portable_py) if portable_py.is_file() else sys.executable
+            cmd = [py_exe, "-E", "-s", "-B", "-X", "utf8", "-u", str(portable)]
             env = None
         elif dev_tui.is_file():
             cmd = [sys.executable, "-X", "utf8", "-u", str(dev_tui)]
