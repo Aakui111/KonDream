@@ -47,15 +47,7 @@
 2. 双击运行 `KonDream-Lite\KonDream.exe`。
 3. 首次使用点击右上角 **设置**，填入 DeepSeek 或 Gemini API Key 并点击 **保存**。
 
-### 方式二：旧版升级至 `v1.0.0`（通用直通补丁）
-- 适用于 `v0.0.1`、`v0.0.2`、`v0.0.3`、`v0.0.4` 任意版本：
-  1. 完全关闭正在运行的 `KonDream.exe`。
-  2. 将 `KonDream-Lite-patch-v0.0.x-to-v1.0.0.zip` 解压到 `KonDream-Lite` 目录内（或目录内的独立子文件夹）。
-  3. 双击运行 **`应用补丁.cmd`**；更新成功后补丁文件会自动清理删除。
-  4. 重新双击 `KonDream.exe` 即可使用 `v1.0.0`。
-- 若当前为 `v0.0.4`，也可使用轻量增量包 `KonDream-Lite-patch-v0.0.4-to-v1.0.0.zip`。
-
-### 方式三：从源码运行（开发者）
+### 方式二：从源码运行（开发者）
 确保已准备好 `.petservice` 虚拟环境、本地模型权重（`models/`、`outputs/`）、Live2D 资源（`live2d/`）及 `pet_voice/rust_runtime/bin/`。可直接双击根目录的 **`启动桌宠聊天.cmd`** / **`停止桌宠服务.cmd`**，或使用命令行：
 
 ```powershell
