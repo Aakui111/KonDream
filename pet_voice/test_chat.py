@@ -216,3 +216,4 @@ class ReplyTests(unittest.IsolatedAsyncioTestCase):
                 self.assertEqual(cmd[0], str(runtime_py))
                 self.assertNotIn('KonDream.exe', cmd[0])
                 self.assertIn(str(monitor), cmd)
+                self.assertEqual(cmd[-1], '8876')

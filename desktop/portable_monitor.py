@@ -4,11 +4,14 @@ import os,sys,time,subprocess
 from tools import start_voice_tui as tui
 
 def main():
-    base = Path(os.environ['LOCALAPPDATA'])
-    port_file = base / 'KonDreamDesktop/port.txt'
-    if not port_file.is_file():
-        port_file = base / 'YinqiDesktop/port.txt'
-    port = int(port_file.read_text())
+    if len(sys.argv) >= 2 and sys.argv[1].isdigit():
+        port = int(sys.argv[1])
+    else:
+        base = Path(os.environ.get('LOCALAPPDATA') or Path.home())
+        port_file = base / 'KonDreamDesktop/port.txt'
+        if not port_file.is_file():
+            port_file = base / 'YinqiDesktop/port.txt'
+        port = int(port_file.read_text())
     if not 1<=port<=65535:raise ValueError('Invalid port')
     tui.SERVICE_URL=f'http://127.0.0.1:{port}'
     while True:

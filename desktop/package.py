@@ -24,7 +24,7 @@ for n in ['python.exe','python312.dll','python3.dll','vcruntime140.dll','vcrunti
 tree(py/'DLLs',rt/'DLLs')
 tree(py/'Lib',rt/'Lib',('site-packages','test','tests','idlelib','ensurepip','turtledemo'))
 tree(root/'.petservice/Lib/site-packages',rt/'Lib/site-packages',('pip','tests'))
-for name in ['__init__','engine','engine_types','server','socket_api','turns','chat','worker','gpu_fallback','history_store','memory_store','keystore','monitor']:
+for name in ['__init__','engine','engine_types','server','socket_api','turns','chat','worker','gpu_fallback','history_store','memory_store','keystore','monitor','bgm_store']:
     copy(root/f'pet_voice/{name}.py',out/f'pet_voice/{name}.py')
 for n in ['web','rust_runtime']:
     tree(root/'pet_voice'/n,out/'pet_voice'/n)

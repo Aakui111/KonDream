@@ -382,7 +382,7 @@ def make_app(factory=RustVoice, *, open_url=None, chat_only=False, factories=Non
         if portable.is_file():
             portable_py = ROOT.parent / "runtime" / "python.exe"
             py_exe = str(portable_py) if portable_py.is_file() else sys.executable
-            cmd = [py_exe, "-E", "-s", "-B", "-X", "utf8", "-u", str(portable)]
+            cmd = [py_exe, "-E", "-s", "-B", "-X", "utf8", "-u", str(portable), str(port)]
             env = None
         elif dev_tui.is_file():
             cmd = [sys.executable, "-X", "utf8", "-u", str(dev_tui)]
