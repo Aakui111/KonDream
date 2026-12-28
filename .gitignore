@@ -35,6 +35,7 @@ dist/
 KonDream-Lite/
 patches/archives/
 patches/manifests/
+patches/latest.json
 patches/*.zip
 patches/*.sha256.txt
 outputs/
