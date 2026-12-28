@@ -8,7 +8,7 @@ import urllib.error
 import urllib.request
 
 ROOT = Path(__file__).resolve().parents[1]
-SERVICE_URL = "http://127.0.0.1:8876"
+SERVICE_URL = os.getenv("PET_VOICE_SERVICE_URL", "http://127.0.0.1:8876")
 PYTHON = ROOT / ".petservice" / "Scripts" / "python.exe"
 CPU_MONITOR_PY = ROOT / "Irodori-TTS" / ".venv" / "Scripts" / "python.exe"
 MONITOR = ROOT / "pet_voice" / "rust_runtime" / "bin" / "irodori-monitor.exe"

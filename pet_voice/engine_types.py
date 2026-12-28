@@ -7,7 +7,9 @@ from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[1]
 GREETING = "あさくらつき、また会えたね！"
-STEPS = (16, 24, 40)
+RUST_STEPS = (24, 40, 60)
+CPU_STEPS = (16, 24, 40)
+STEPS = (16, 24, 40, 60)
 DEFAULT_STEPS = 24
 
 class Interrupted(Exception):

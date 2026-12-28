@@ -68,7 +68,10 @@ class SplitTests(unittest.TestCase):
 
     def test_validation(self):
         self.assertIsNone(Input().steps)
-        for body in (dict(steps=15), dict(steps="20"), dict(steps=True), dict(emotion="x"),
+        self.assertEqual(Input(engine="rust", steps=60).steps, 60)
+        self.assertEqual(Input(engine="cpu", steps=16).steps, 16)
+        for body in (dict(steps=15), dict(engine="rust", steps=16), dict(engine="cpu", steps=60),
+                     dict(steps="20"), dict(steps=True), dict(emotion="x"),
                      dict(seed=-1), dict(lora_adapter="../other")):
             with self.assertRaises(ValueError):
                 Input(**body)
@@ -178,7 +181,7 @@ class TurnTests(unittest.IsolatedAsyncioTestCase):
         self.desk.worker.shutdown()
 
     async def test_unset_steps_use_backend_defaults(self):
-        for metadata, expected in (({}, 16), ({"cpu_mode": "int8", "default_steps": 12}, 12),
+        for metadata, expected in (({}, 24), ({"cpu_mode": "int8", "default_steps": 12}, 12),
                                    ({"default_steps": 24}, 24)):
             with self.subTest(metadata=metadata):
                 class Backend(Dummy):

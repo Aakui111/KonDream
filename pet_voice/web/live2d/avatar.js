@@ -2,9 +2,29 @@
 (() => {
   const stage = document.getElementById('stage');
   const chat = stage.parentElement.querySelector('.chat');
-  const canvas = document.getElementById('avatar');
+  let canvas = document.getElementById('avatar');
   const message = document.getElementById('stageMessage');
   const outfit = document.getElementById('outfit');
+  const zoomBadge = document.getElementById('zoomBadge');
+  const ZOOM_KEY = 'kondream.avatarZoom';
+  const ZOOM_MIN = 0.7;
+  const ZOOM_MAX = 1.8;
+  const FPS_KEY = 'kondream.avatarFps';
+  const AA_KEY = 'kondream.avatarAA';
+  const ALLOWED_FPS = new Set([0, 30, 50, 60, 120]);
+  let userZoom = 1;
+  let zoomHideTimer = null;
+  let maxFps = 60;
+  let antialiasEnabled = true;
+  let rebuilding = false;
+  try {
+    const saved = Number(localStorage.getItem(ZOOM_KEY));
+    if (Number.isFinite(saved) && saved >= ZOOM_MIN && saved <= ZOOM_MAX) userZoom = saved;
+    const savedFps = localStorage.getItem(FPS_KEY);
+    if (savedFps !== null && ALLOWED_FPS.has(Number(savedFps))) maxFps = Number(savedFps);
+    const savedAA = localStorage.getItem(AA_KEY);
+    if (savedAA === 'off') antialiasEnabled = false;
+  } catch {}
   let app, model, currentFile;
   let voice, timer, pose = 'Idle', holding = false;
   let looking = false, lookTargetX = 0, lookTargetY = 0, lookX = 0, lookY = 0;
@@ -89,37 +109,70 @@
     lookTargetX = 0;
     lookTargetY = 0;
   }
-  canvas.addEventListener('pointerdown', e => {
-    if (e.button !== 0 && e.pointerType === 'mouse') return;
-    looking = true;
-    downX = e.clientX;
-    downY = e.clientY;
-    downAt = performance.now();
-    try { canvas.setPointerCapture(e.pointerId); } catch {}
-    updateLookTarget(e);
-  });
-  canvas.addEventListener('pointermove', e => {
-    if (looking) updateLookTarget(e);
-  });
-  canvas.addEventListener('pointerup', e => {
-    const elapsed = performance.now() - downAt;
-    const dist = Math.hypot(e.clientX - downX, e.clientY - downY);
-    stopLooking();
-    if (elapsed < 320 && dist < 10 && performance.now() - lastTapAt > 800 && model) {
-      const cr = canvas.getBoundingClientRect();
-      if (cr.width && cr.height) {
-        const cx = e.clientX - cr.left;
-        const cy = e.clientY - cr.top;
-        const part = hitPart(cx, cy);
-        if (part) {
-          lastTapAt = performance.now();
-          window.dispatchEvent(new CustomEvent('avatar-touched', {detail: {part}}));
+  function bindCanvasEvents(target) {
+    target.addEventListener('pointerdown', e => {
+      if (e.button !== 0 && e.pointerType === 'mouse') return;
+      looking = true;
+      downX = e.clientX;
+      downY = e.clientY;
+      downAt = performance.now();
+      try { target.setPointerCapture(e.pointerId); } catch {}
+      updateLookTarget(e);
+    });
+    target.addEventListener('pointermove', e => {
+      if (looking) updateLookTarget(e);
+    });
+    target.addEventListener('pointerup', e => {
+      const elapsed = performance.now() - downAt;
+      const dist = Math.hypot(e.clientX - downX, e.clientY - downY);
+      stopLooking();
+      if (elapsed < 320 && dist < 10 && performance.now() - lastTapAt > 800 && model) {
+        const cr = target.getBoundingClientRect();
+        if (cr.width && cr.height) {
+          const cx = e.clientX - cr.left;
+          const cy = e.clientY - cr.top;
+          const part = hitPart(cx, cy);
+          if (part) {
+            lastTapAt = performance.now();
+            window.dispatchEvent(new CustomEvent('avatar-touched', {detail: {part}}));
+          }
         }
       }
-    }
-  });
-  canvas.addEventListener('pointercancel', stopLooking);
-  canvas.addEventListener('lostpointercapture', stopLooking);
+    });
+    target.addEventListener('pointercancel', stopLooking);
+    target.addEventListener('lostpointercapture', stopLooking);
+    target.addEventListener('wheel', e => {
+      if (!model || e.ctrlKey || !e.deltaY) return;
+      e.preventDefault();
+      const dir = e.deltaY < 0 ? 1 : -1;
+      const snapped = Math.round((userZoom + dir * 0.05) * 20) / 20;
+      setZoom(snapped, true);
+    }, { passive: false });
+    target.addEventListener('auxclick', e => {
+      if (e.button === 1 && model) {
+        e.preventDefault();
+        setZoom(1, true);
+      }
+    });
+  }
+  bindCanvasEvents(canvas);
+
+  function showZoomBadge() {
+    if (!zoomBadge) return;
+    const pct = Math.round(userZoom * 100);
+    zoomBadge.textContent = pct === 100 ? '100%' : `${pct}% · 重置`;
+    zoomBadge.classList.add('is-visible');
+    clearTimeout(zoomHideTimer);
+    zoomHideTimer = setTimeout(() => zoomBadge.classList.remove('is-visible'), 1600);
+  }
+  function setZoom(next, showHint = true) {
+    const clamped = Math.round(Math.max(ZOOM_MIN, Math.min(ZOOM_MAX, next)) * 100) / 100;
+    userZoom = clamped;
+    try { localStorage.setItem(ZOOM_KEY, String(clamped)); } catch {}
+    layout();
+    if (showHint) showZoomBadge();
+  }
+  zoomBadge?.addEventListener('click', () => setZoom(1, true));
 
   // Each group uses a silent gesture and an independent expression from the supplied pack.
   const expressions = {
@@ -149,11 +202,11 @@
     Promise.all([model.motion(pose, 0, PIXI.live2d.MotionPriority.FORCE),
                  model.expression(expressions[pose])]).catch(console.warn);
   }
-  function setPose(next, audio = null, smooth = false) {
+  function setPose(next, audio = null, smooth = false, hold = false) {
     clearTimeout(timer);
     voice = audio;
     pose = next;
-    holding = next !== 'Idle' && !!audio;
+    holding = next !== 'Idle' && (Boolean(audio) || Boolean(hold));
     animate(smooth);
   }
   function reset(delayMs = 0, smooth = false) {
@@ -170,12 +223,67 @@
       setPose('Idle', null, Boolean(smooth) && pose !== 'Idle');
     }
   }
+  function createApp() {
+    PIXI.settings.MIPMAP_TEXTURES = PIXI.MIPMAP_MODES.ON;
+    PIXI.settings.ANISOTROPIC_LEVEL = antialiasEnabled ? 16 : 4;
+    const nextApp = new PIXI.Application({
+      view: canvas,
+      backgroundAlpha: 0,
+      antialias: antialiasEnabled,
+      powerPreference: antialiasEnabled ? 'high-performance' : 'default',
+      resolution: antialiasEnabled
+        ? Math.min(Math.max(devicePixelRatio || 1, 1.5), 3)
+        : Math.min(devicePixelRatio || 1, 2),
+    });
+    nextApp.ticker.maxFPS = maxFps;
+    nextApp.ticker.add(() => model?.update(nextApp.ticker.deltaMS));
+    return nextApp;
+  }
+  async function rebuildRenderer() {
+    if (rebuilding || !app || !currentFile) return;
+    rebuilding = true;
+    try {
+      const targetFile = currentFile;
+      if (model) {
+        model.destroy({texture: true, baseTexture: true});
+        model = null;
+      }
+      app.destroy(false, {children: true, texture: true, baseTexture: true});
+      const fresh = document.createElement('canvas');
+      fresh.id = 'avatar';
+      fresh.setAttribute('aria-label', '白上吹雪');
+      canvas.replaceWith(fresh);
+      canvas = fresh;
+      bindCanvasEvents(canvas);
+      app = createApp();
+      await load(targetFile);
+    } finally {
+      rebuilding = false;
+    }
+  }
   window.avatarView = {
     reset,
-    think: () => setPose('think'),
+    think: () => setPose('think', null, false, true),
     react(text, audio, forcedPose = null) {
       setPose(forcedPose && expressions[forcedPose] ? forcedPose : emotion(text), audio);
       if (!audio) timer = setTimeout(reset, 4000);
+    },
+    setZoom,
+    resetZoom: () => setZoom(1, true),
+    getDisplaySettings: () => ({ fps: maxFps, antialias: antialiasEnabled }),
+    applyDisplaySettings({ fps, antialias } = {}) {
+      const nextFps = ALLOWED_FPS.has(Number(fps)) ? Number(fps) : maxFps;
+      const nextAA = typeof antialias === 'boolean' ? antialias : antialiasEnabled;
+      try {
+        localStorage.setItem(FPS_KEY, String(nextFps));
+        localStorage.setItem(AA_KEY, nextAA ? 'on' : 'off');
+      } catch {}
+      maxFps = nextFps;
+      if (app) app.ticker.maxFPS = maxFps;
+      if (nextAA !== antialiasEnabled) {
+        antialiasEnabled = nextAA;
+        rebuildRenderer().catch(console.warn);
+      }
     },
   };
 
@@ -216,8 +324,15 @@
     model.anchor.set(.5, 0);
     const inset = w < 620 ? Math.max(0, stage.querySelector('.game-header').offsetHeight - h * .055) : 0;
     const room = h - inset;
-    model.scale.set(Math.min(w * 2.2 / width, room * 2.1 / height));
-    model.position.set(w / 2, inset + Math.min(0, room * .08 - model.height * .07));
+    const topMargin = 0.03;
+    const legCutoff = 0.62;
+    const baseScale = Math.min(w * 3.4 / width, (room * 0.98) / (height * (legCutoff - topMargin)));
+    const scale = baseScale * userZoom;
+    const scaledHeight = height * scale;
+    const bottomY = h - scaledHeight * legCutoff;
+    const topSafeY = inset + room * 0.02 - scaledHeight * topMargin;
+    model.scale.set(scale);
+    model.position.set(w / 2, Math.max(bottomY, topSafeY));
   }
   async function json(file) {
     const response = await fetch('/avatar/' + file);
@@ -246,6 +361,14 @@
         url:'/avatar/' + file, Version:3, FileReferences:{Moc, Textures, Physics, Motions, Expressions:faces},
         Groups:[{Target:'Parameter', Name:'EyeBlink', Ids:['ParamEyeLOpen','ParamEyeROpen']}],
       }, {autoInteract:false, autoUpdate:false});
+      for (const tex of next.textures || []) {
+        if (tex?.baseTexture) {
+          tex.baseTexture.mipmap = PIXI.MIPMAP_MODES.ON;
+          tex.baseTexture.anisotropicLevel = antialiasEnabled ? 16 : 4;
+          tex.baseTexture.scaleMode = PIXI.SCALE_MODES.LINEAR;
+          tex.baseTexture.update();
+        }
+      }
       const rig = next.internalModel;
       const origStartRandomMotion = rig.motionManager.startRandomMotion.bind(rig.motionManager);
       rig.motionManager.startRandomMotion = (group, priority, onFinish, onStart) => {
@@ -290,9 +413,7 @@
     }
   }
   async function start() {
-    app = new PIXI.Application({view:canvas, backgroundAlpha:0, resolution:Math.min(devicePixelRatio, 2)});
-    app.ticker.maxFPS = 50;
-    app.ticker.add(() => model?.update(app.ticker.deltaMS));
+    app = createApp();
     const observer = new ResizeObserver(layout);
     observer.observe(stage);
     observer.observe(chat);

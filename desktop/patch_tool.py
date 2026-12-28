@@ -29,6 +29,7 @@ EXCLUDE_REL_PATHS = {
     "check.txt",
     "KonDream.error.txt",
     ".patch_version",
+    "清理残余补丁.cmd",
     "app/outputs/rust_tts_server.log",
     "app/outputs/fubuki_rust_lora_3000_merged/Irodori-TTS-v5-Small/model.safetensors",
     "app/outputs/fubuki_rust_lora_3000_merged/Irodori-TTS-v5-Small/KonDream.partial",
@@ -84,8 +85,22 @@ def find_target_dir(explicit: str | None) -> Path:
     raise FileNotFoundError("未找到 KonDream-Lite 目录。请将本补丁解压到 KonDream-Lite 文件夹内再运行，或手动传入目录路径。")
 
 
+def cleanup_self() -> None:
+    payload_dir = PATCH_ROOT / "payload"
+    if payload_dir.is_dir():
+        shutil.rmtree(payload_dir, ignore_errors=True)
+    for name in ("patch.json", "README.txt", "清理残余补丁.cmd", "apply_patch.py"):
+        fp = PATCH_ROOT / name
+        if fp.is_file():
+            try:
+                fp.unlink()
+            except OSError:
+                pass
+    print("已自动清理补丁临时文件。")
+
+
 def main() -> int:
-    target = find_target_dir(sys.argv[1] if len(sys.argv) > 1 else None)
+    target = find_target_dir(sys.argv[1] if len(sys.argv) > 1 and not sys.argv[1].startswith("--") else None)
     manifest_path = PATCH_ROOT / "patch.json"
     if not manifest_path.is_file():
         print("ERROR: 缺少 patch.json")
@@ -153,6 +168,8 @@ def main() -> int:
         encoding="utf-8",
     )
     print(f"完成！已更新 {count} 个文件，删除 {deleted} 个文件。当前版本：{meta['to_version']}")
+    if "--no-self-delete" not in sys.argv:
+        cleanup_self()
     return 0
 
 
@@ -174,15 +191,21 @@ APPLY_PATCH_CMD = """@echo off
 chcp 65001 >nul
 setlocal
 set "PATCH_DIR=%~dp0"
+set "PATCH_DIR_TRIM=%PATCH_DIR:~0,-1%"
 if exist "%PATCH_DIR%runtime\\python.exe" (
-    "%PATCH_DIR%runtime\\python.exe" -E -s -B -X utf8 "%PATCH_DIR%apply_patch.py" "%PATCH_DIR%."
+    "%PATCH_DIR%runtime\\python.exe" -E -s -B -X utf8 "%PATCH_DIR%apply_patch.py" "%PATCH_DIR%." %*
 ) else if exist "%PATCH_DIR%..\\runtime\\python.exe" (
-    "%PATCH_DIR%..\\runtime\\python.exe" -E -s -B -X utf8 "%PATCH_DIR%apply_patch.py" "%PATCH_DIR%.."
+    "%PATCH_DIR%..\\runtime\\python.exe" -E -s -B -X utf8 "%PATCH_DIR%apply_patch.py" "%PATCH_DIR%.." %*
 ) else if exist "%PATCH_DIR%..\\KonDream-Lite\\runtime\\python.exe" (
-    "%PATCH_DIR%..\\KonDream-Lite\\runtime\\python.exe" -E -s -B -X utf8 "%PATCH_DIR%apply_patch.py" "%PATCH_DIR%..\\KonDream-Lite"
+    "%PATCH_DIR%..\\KonDream-Lite\\runtime\\python.exe" -E -s -B -X utf8 "%PATCH_DIR%apply_patch.py" "%PATCH_DIR%..\\KonDream-Lite" %*
 ) else (
     python "%PATCH_DIR%apply_patch.py" %*
 )
+set "RC=%ERRORLEVEL%"
+if "%RC%"=="0" (
+    start "" /b cmd /c "ping -n 2 127.0.0.1 >nul & del /f /q "%~f0" >nul 2>nul & rd /q "%PATCH_DIR_TRIM%" >nul 2>nul"
+)
+exit /b %RC%
 """
 
 
@@ -200,6 +223,11 @@ def should_exclude(rel_posix: str, path: Path) -> bool:
     if any(part in EXCLUDE_DIRS for part in path.parts):
         return True
     if path.suffix.lower() in EXCLUDE_SUFFIXES:
+        return True
+    top = path.parts[0] if path.parts else ""
+    if top in {"更新补丁", "payload"} or top.startswith("KonDream-Lite-patch-"):
+        return True
+    if len(path.parts) == 1 and top in {"apply_patch.py", "应用补丁.cmd", "patch.json", "README.txt"}:
         return True
     return False
 
@@ -338,11 +366,34 @@ def cmd_status(args) -> int:
 
 def cmd_build(args) -> int:
     target = Path(args.target).resolve()
-    base = load_manifest(args.from_version)
-    from_ver = base["version"]
+    raw_from = args.from_version
+    if raw_from and "," in raw_from:
+        from_versions = [v.strip() for v in raw_from.split(",") if v.strip()]
+    else:
+        from_versions = [raw_from] if raw_from else [None]
+
+    bases = [load_manifest(v) for v in from_versions]
+    base_names = [b["version"] for b in bases]
     to_ver = args.to_version
     cur_files = scan_dir(target)
-    added, modified, deleted = compute_diff(base["files"], cur_files)
+
+    if len(bases) == 1:
+        from_ver = base_names[0]
+        added, modified, deleted = compute_diff(bases[0]["files"], cur_files)
+    else:
+        from_ver = args.from_label or (base_names[0] + "+")
+        all_base_keys: set[str] = set()
+        for b in bases:
+            all_base_keys.update(b["files"].keys())
+        added = {k: cur_files[k] for k in sorted(cur_files) if k not in all_base_keys}
+        modified = {}
+        for k in sorted(cur_files):
+            if k in added:
+                continue
+            cur_sha = cur_files[k]["sha256"]
+            if any((k not in b["files"]) or (b["files"][k]["sha256"] != cur_sha) for b in bases):
+                modified[k] = cur_files[k]
+        deleted = sorted(k for k in all_base_keys if k not in cur_files)
 
     if not added and not modified and not deleted:
         print(f"无改动（与 {from_ver} 完全一致），未生成补丁。")
@@ -353,6 +404,7 @@ def cmd_build(args) -> int:
     patch_path = PATCH_DIR / patch_name
     patch_meta = {
         "from_version": from_ver,
+        "supported_from_versions": base_names,
         "to_version": to_ver,
         "created_at": now,
         "note": args.note,
@@ -365,15 +417,17 @@ def cmd_build(args) -> int:
         f"KonDream-Lite 更新补丁 ({from_ver} -> {to_ver})",
         "=" * 48,
         f"生成时间：{now}",
+        f"支持源版本：{', '.join(base_names)}",
         "",
         "【更新内容】",
         args.note.strip() if args.note and args.note.strip() else "（未填写更新说明）",
         "",
         "【安装方法】",
         "1. 先完全关闭正在运行的 KonDream.exe。",
-        "2. 将本补丁压缩包解压到 KonDream-Lite 文件夹内（或与 KonDream-Lite 同级目录）。",
-        "3. 双击运行「应用补丁.cmd」，等待自动完成 SHA-256 校验与文件更新。",
+        "2. 将本补丁压缩包解压到 KonDream-Lite 文件夹内（或 KonDream-Lite 下的子文件夹）。",
+        "3. 双击运行「应用补丁.cmd」，等待自动完成 SHA-256 校验、文件更新与补丁自清理。",
         "4. 重新双击 KonDream.exe 即可使用新版本。",
+        "（说明：安装成功后补丁文件会自动删除；若解压在独立子文件夹内且目录为空，该子文件夹也会一并删除。）",
         "",
         f"【文件变更明细】新增 {len(added)} / 修改 {len(modified)} / 删除 {len(deleted)}",
     ]
@@ -390,6 +444,9 @@ def cmd_build(args) -> int:
         zf.writestr("patch.json", json.dumps(patch_meta, ensure_ascii=False, indent=2))
         zf.writestr("apply_patch.py", APPLY_PATCH_PY)
         zf.writestr("应用补丁.cmd", APPLY_PATCH_CMD.replace("\n", "\r\n"))
+        cleanup_cmd = ROOT / "desktop" / "清理残余补丁.cmd"
+        if cleanup_cmd.is_file():
+            zf.write(cleanup_cmd, "清理残余补丁.cmd")
         for section in (added, modified):
             for rel in section:
                 zf.write(target / rel, f"payload/{rel}")
@@ -425,6 +482,7 @@ def main() -> int:
 
     p_build = sub.add_parser("build", help="Generate incremental patch zip and archive new version")
     p_build.add_argument("--from", dest="from_version", default=None)
+    p_build.add_argument("--from-label", dest="from_label", default=None)
     p_build.add_argument("--to", dest="to_version", required=True)
     p_build.add_argument("--target", default=str(DEFAULT_TARGET))
     p_build.add_argument("--note", default="")

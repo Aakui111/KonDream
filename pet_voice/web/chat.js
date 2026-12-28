@@ -172,6 +172,24 @@ async function loadMemoryList(){
 }
 let historyPending={deletedConvs:[],deletedMems:[]},historyCommitted=false;
 let settingsSnapshot=null,settingsCommitted=false;
+function syncDisplaySettingsUI(){
+  const cur=window.avatarView?.getDisplaySettings?.();
+  let fps=cur?.fps,aa=cur?.antialias;
+  if(fps===undefined||aa===undefined){
+    try{
+      if(fps===undefined){
+        const rawFps=localStorage.getItem('kondream.avatarFps');
+        fps=rawFps!==null&&['0','30','50','60','120'].includes(rawFps)?Number(rawFps):60;
+      }
+      if(aa===undefined)aa=localStorage.getItem('kondream.avatarAA')!=='off';
+    }catch{
+      if(fps===undefined)fps=60;
+      if(aa===undefined)aa=true;
+    }
+  }
+  if(el('live2dFps'))el('live2dFps').value=String(fps);
+  if(el('live2dAA'))el('live2dAA').value=aa?'on':'off';
+}
 function captureSettingsSnapshot(){
   settingsSnapshot={
     choice:el('choice').value,
@@ -179,6 +197,8 @@ function captureSettingsSnapshot(){
     voiceSteps:el('voiceSteps').value,
     voiceVolume,
     uiVolume:window.uiSfx?.getVolume?.() ?? Number(el('uiVolume')?.value||55),
+    live2dFps:el('live2dFps')?.value ?? '60',
+    live2dAA:el('live2dAA')?.value ?? 'on',
   };
   settingsCommitted=false;
 }
@@ -187,8 +207,11 @@ function restoreSettingsSnapshot(){
   const s=settingsSnapshot;
   el('choice').value=s.choice;
   el('inference').value=s.inference;
+  voiceOptions.syncSteps?.(s.voiceSteps);
   el('voiceSteps').value=s.voiceSteps;
   el('key').value='';
+  if(el('live2dFps'))el('live2dFps').value=s.live2dFps;
+  if(el('live2dAA'))el('live2dAA').value=s.live2dAA;
   voiceVolume=s.voiceVolume;
   syncVolumeUI();
   if(playback?.gain)playback.gain.gain.value=voiceVolume;
@@ -528,8 +551,8 @@ function playTransientSpeech(key,list,{think=false,fade=true}={}){
     return;
   }
   const waiting=makeWaiting();
-  if(think)window.avatarView?.think();
   const p=prepare();
+  if(think)window.avatarView?.think();
   let row=null;
   const show=()=>{
     if(!row){
@@ -813,7 +836,7 @@ function reset(isNewChat=false){
 async function send(){
   const input=el('message'),text=input.value.trim(),provider=currentProvider(),key=activeKeyInput().value.trim();
   if(!text||busy||modelWarming)return;
-  if(!providerConfig[provider]&&!key){syncProviderUI();captureSettingsSnapshot();dialog.showModal();return}
+  if(!providerConfig[provider]&&!key){syncProviderUI();syncDisplaySettingsUI();captureSettingsSnapshot();dialog.showModal();return}
   if(key&&!/^[!-~]+$/.test(key)){notice('密钥格式不正确。',true);return}
   window.uiSfx?.play('tap_big');
   stop();busy=true;input.readOnly=true;notice('');
@@ -857,6 +880,27 @@ el('volume').oninput=()=>{
   syncVolumeUI();
   if(playback?.gain)playback.gain.gain.value=voiceVolume;
 };
+function bindVolumeWheel(container,slider){
+  if(!container||!slider)return;
+  container.addEventListener('wheel',e=>{
+    if(e.ctrlKey||slider.disabled||!e.deltaY)return;
+    e.preventDefault();
+    const step=Number(slider.step)||5;
+    const min=Number(slider.min)||0;
+    const max=Number(slider.max)||100;
+    const cur=Number(slider.value);
+    const dir=e.deltaY<0?1:-1;
+    const next=Math.max(min,Math.min(max,Math.round((cur+dir*step)/step)*step));
+    if(next!==cur){
+      slider.value=String(next);
+      slider.dispatchEvent(new Event('input',{bubbles:true}));
+    }
+  },{passive:false});
+}
+for(const row of document.querySelectorAll('.volume-row')){
+  bindVolumeWheel(row,row.querySelector('input[type="range"]'));
+}
+bindVolumeWheel(el('bgmVolPop'),el('miniBgmVolume'));
 let saveToastHideTimer=null,saveToastOutTimer=null;
 function showSaveToast(text='保存成功'){
   const toast=el('saveToast');
@@ -921,6 +965,9 @@ build.onclick=buildImportedMemory;
 el('choice').onchange=()=>{el('key').value='';syncProviderUI()};
 el('settings').onclick=()=>{
   syncProviderUI();
+  syncDisplaySettingsUI();
+  const st=el('tuiStatus');
+  if(st){st.textContent='';st.classList.remove('is-err');}
   el('memory').textContent='释放后下次朗读会重新加载，聊天记录保留。';
   captureSettingsSnapshot();
   dialog.showModal();
@@ -955,6 +1002,12 @@ dialog.querySelector('form').onsubmit=async e=>{
   syncProviderUI();
   try{localStorage.setItem(volumeKey,String(voiceVolume))}catch{}
   if(el('uiVolume'))window.uiSfx?.setVolume?.(Number(el('uiVolume').value),true);
+  if(el('live2dFps')||el('live2dAA')){
+    window.avatarView?.applyDisplaySettings?.({
+      fps:Number(el('live2dFps')?.value ?? 60),
+      antialias:(el('live2dAA')?.value ?? 'on')!=='off',
+    });
+  }
   settingsCommitted=true;
   dialog.dataset.sound='tap_big';dialog.close();notice('');showSaveToast('保存成功');el('message').focus();
   const nextEngine=voiceOptions.engine.value;
@@ -978,6 +1031,21 @@ if(keychain){
   keychain.onanimationend=e=>{if(e.animationName==='strap-jiggle')keychain.classList.remove('is-jiggling')};
 }
 el('send').onclick=send;el('clear').onclick=()=>reset(true);el('notice').onclick=()=>notice('');
+el('openTui')?.addEventListener('click',async()=>{
+  const btn=el('openTui'),st=el('tuiStatus');
+  if(!btn||btn.disabled)return;
+  btn.disabled=true;
+  if(st){st.textContent='正在打开…';st.classList.remove('is-err');}
+  try{
+    await post('/v1/open-tui',{});
+    if(st){st.textContent='已打开监控 TUI';st.classList.remove('is-err');}
+  }catch(err){
+    if(st){st.textContent='打开失败：'+err.message;st.classList.add('is-err');}
+    notice('打开 TUI 失败：'+err.message,true);
+  }finally{
+    setTimeout(()=>{btn.disabled=false;},1200);
+  }
+});
 window.addEventListener('pagehide',()=>{stop();el('key').value=''});
 reset();
 fetch('/chat/config').then(r=>r.json()).then(data=>{

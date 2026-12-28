@@ -23,6 +23,7 @@
   </div>
   <canvas id="avatar" aria-label="白上吹雪"></canvas>
   <div id="stageMessage" role="status">正在加载白上吹雪…</div>
+  <button type="button" id="zoomBadge" class="zoom-badge" aria-live="polite" title="点击重置模型大小">100%</button>
   <div class="wardrobe">
     <span class="wardrobe-tag"><img class="wardrobe-icon" src="/theme/game/icon_dress.png" alt="" aria-hidden="true">服装</span>
     <select id="outfit" aria-label="切换服装" disabled><option>默认</option></select>
@@ -89,9 +90,6 @@
         <section id="log" role="log"></section>
         <div id="notice" role="status"></div>
         <footer>
-          <div class="tools">
-            <a href="/studio" target="_blank" rel="noopener">语音台 ↗</a>
-          </div>
           <div class="bar">
             <textarea rows="2" maxlength="1000" placeholder="想和白上吹雪说点什么？" aria-label="消息" id="message"></textarea>
             <button type="button" id="send">发送</button>
@@ -117,17 +115,44 @@
       <h3 class="option-title voice-title">本机朗读</h3>
       <div class="set-card">
         <label class="option-row">推理引擎<select id="inference"><option value="rust">Rust（CUDA）· 合成快，低延迟</option><option value="cpu">CPU（INT8）· 不占显存，低性能占用</option></select></label>
-        <label class="option-row">采样步数<select id="voiceSteps"><option value="16">16 步 · 速度快，低延迟</option><option value="24" selected>24 步 · 均衡清晰，默认推荐</option><option value="40">40 步 · 细节最稳，耗时较长</option></select></label>
+        <label class="option-row">采样步数<select id="voiceSteps"><option value="24" selected>24 步 · 均衡清晰，默认推荐</option><option value="40">40 步 · 细节更稳，耗时较长</option><option value="60">60 步 · 极致收敛，耗时最长</option></select></label>
       </div>
       <h3 class="option-title sound-title">音量</h3>
       <div class="set-card">
         <label class="volume-row">语音音量 <span id="volumeVal">100%</span><input type="range" id="volume" min="0" max="150" step="5" value="100"></label>
         <label class="volume-row">界面音效 <span id="uiVolumeVal">55%</span><input type="range" id="uiVolume" min="0" max="100" step="5" value="55"></label>
       </div>
+      <h3 class="option-title display-title">画面显示</h3>
+      <div class="set-card">
+        <label class="option-row">帧数限制<select id="live2dFps"><option value="30">30 FPS</option><option value="50">50 FPS</option><option value="60" selected>60 FPS</option><option value="120">120 FPS</option><option value="0">不限</option></select></label>
+        <label class="option-row">抗锯齿<select id="live2dAA"><option value="on" selected>开启</option><option value="off">关闭</option></select></label>
+      </div>
+      <h3 class="option-title tools-title">工具与监控</h3>
+      <div class="set-card set-inline tools">
+        <a href="/studio" target="_blank" rel="noopener">语音台 ↗</a>
+        <button type="button" id="openTui" class="tool-pill" title="在独立终端窗口打开语音监控 TUI">监控 TUI ↗</button>
+        <span id="tuiStatus" class="tool-status" role="status"></span>
+      </div>
       <p class="set-note">切换引擎并点击完成后立即开始预热。发送时，当前消息和最近最多 6 轮上下文将提交给所选云端模型，可能产生 API 费用。朗读使用本机语音模型。</p>
       <div class="set-card set-inline">
         <button type="button" id="release" class="btn-outline">释放语音模型</button>
         <span id="memory" role="status">下次朗读时重新加载，聊天记录保留。</span>
+      </div>
+      <h3 class="option-title about-title">关于与第三方来源</h3>
+      <div class="set-card about-card">
+        <div class="about-meta">
+          <div class="about-row"><span class="about-key">当前版本</span><span id="appVersion" class="about-val">v1.0.0</span></div>
+          <div class="about-row"><span class="about-key">GitHub 项目</span><span id="repoLink" class="about-val"><a href="https://github.com/xeefish/KonDream" target="_blank" rel="noopener noreferrer">xeefish/KonDream ↗</a></span></div>
+          <div class="about-row"><span class="about-key">QQ 交流群</span><span id="qqGroup" class="about-val">1140969441</span></div>
+          <div class="about-row"><span class="about-key">B站</span><span id="biliAccount" class="about-val"><a href="https://b23.tv/o4zgRpy" target="_blank" rel="noopener noreferrer">x屑鱼 ↗</a></span></div>
+        </div>
+        <ul class="about-list">
+          <li><strong>Irodori-RSVK-TTS-v5-Small</strong> · Rust 语音推理与监控引擎 <a href="https://github.com/HELPMEEADICE/Irodori-RSVK-TTS-v5-Small" target="_blank" rel="noopener noreferrer">GitHub ↗</a></li>
+          <li><strong>Irodori-TTS v5 Small &amp; DACVAE</strong> · 日语语音合成模型与音频编解码器</li>
+          <li><strong>PixiJS / pixi-live2d-display / Live2D Cubism Core</strong> · Live2D 网页渲染</li>
+          <li><strong>holodori-archive</strong> · 部分游戏素材与视觉参考 <a href="https://holodori-archive.fyi" target="_blank" rel="noopener noreferrer">访问 ↗</a></li>
+        </ul>
+        <p class="about-note">角色「白上吹雪」及《hololive Dreams》相关素材版权归 COVER Corporation / hololive production 所有，本项目仅作非商业学习交流。</p>
       </div>
     </div>
     <div class="dlg-foot">

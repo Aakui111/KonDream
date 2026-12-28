@@ -5,7 +5,9 @@ import asyncio
 import base64
 import json
 import logging
+import os
 import secrets
+import subprocess
 import sys
 import time
 from collections import deque
@@ -18,7 +20,7 @@ from urllib.parse import unquote
 import uvicorn
 from fastapi import FastAPI, HTTPException, Request, WebSocket
 from fastapi.responses import FileResponse, JSONResponse, Response, StreamingResponse
-from pydantic import BaseModel, ConfigDict, Field, field_validator
+from pydantic import BaseModel, ConfigDict, Field, field_validator, model_validator
 from starlette.middleware.trustedhost import TrustedHostMiddleware
 from starlette.staticfiles import StaticFiles
 
@@ -29,7 +31,7 @@ from .bgm_store import (
 )
 from .chat import router as chat_router
 from .engine import Voice as RustVoice
-from .engine_types import DEFAULT_STEPS, ROOT, STEPS, Interrupted
+from .engine_types import CPU_STEPS, DEFAULT_STEPS, ROOT, RUST_STEPS, STEPS, Interrupted
 from .socket_api import voice_socket
 from .turns import (
     EMOTIONS, MAX_SEGMENTS, MAX_TURN, Turn, edge_silence, join_pause,
@@ -63,6 +65,15 @@ class Input(Delta):
         if value is not None and value not in STEPS:
             raise ValueError(f"steps must be one of {STEPS}")
         return value
+
+    @model_validator(mode="after")
+    def check_engine_steps(self):
+        if self.steps is not None:
+            if self.engine == "cpu" and self.steps not in CPU_STEPS:
+                raise ValueError(f"cpu steps must be one of {CPU_STEPS}")
+            if self.engine == "rust" and self.steps not in RUST_STEPS:
+                raise ValueError(f"rust steps must be one of {RUST_STEPS}")
+        return self
 
 
 class Desktop:
@@ -358,6 +369,34 @@ def make_app(factory=RustVoice, *, open_url=None, chat_only=False, factories=Non
     @app.get("/chat.css")
     async def chat_css():
         return FileResponse(STATIC / "chat.css", media_type="text/css")
+
+    @app.post("/v1/open-tui")
+    async def open_tui(request: Request):
+        client_host = request.client.host if request.client else None
+        if client_host not in (None, "127.0.0.1", "::1", "localhost"):
+            raise HTTPException(403, "仅允许本机请求打开监控 TUI。")
+        port = request.url.port or 8876
+        portable = ROOT / "portable_monitor.py"
+        dev_tui = ROOT / "tools" / "start_voice_tui.py"
+        flags = getattr(subprocess, "CREATE_NEW_CONSOLE", 0)
+        if portable.is_file():
+            cmd = [sys.executable, "-E", "-s", "-B", "-X", "utf8", "-u", str(portable)]
+            env = None
+        elif dev_tui.is_file():
+            cmd = [sys.executable, "-X", "utf8", "-u", str(dev_tui)]
+            env = dict(
+                os.environ,
+                PYTHONUTF8="1",
+                PYTHONPATH=str(ROOT),
+                PET_VOICE_SERVICE_URL=f"http://127.0.0.1:{port}",
+            )
+        else:
+            raise HTTPException(404, "未找到 TUI 监控启动脚本。")
+        try:
+            subprocess.Popen(cmd, cwd=ROOT, env=env, creationflags=flags)
+        except OSError as exc:
+            raise HTTPException(500, f"无法启动监控 TUI：{exc}") from None
+        return {"ok": True}
 
     @app.post("/v1/wake")
     async def wake(engine: Literal["rust", "cpu"] | None = None):

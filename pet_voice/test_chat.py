@@ -160,3 +160,32 @@ class ReplyTests(unittest.IsolatedAsyncioTestCase):
         with patch.object(httpx.AsyncClient, "post", fake):
             res = await send(data, SimpleNamespace(headers={"x-gemini-key": "gem-test"}))
         self.assertEqual(res, {"reply": "KONKON好狐！", "speech": "コンコンキーツネ！"})
+
+    async def test_gemini_client_respects_system_proxy(self):
+        from . import chat as chat_mod
+        prev = chat_mod._gemini_client
+        chat_mod._gemini_client = None
+        client = None
+        try:
+            with patch("urllib.request.getproxies", return_value={
+                "http": "http://127.0.0.1:12003",
+                "https": "http://127.0.0.1:12003",
+            }):
+                client = chat_mod._get_gemini_client()
+                self.assertTrue(bool(client._mounts))
+        finally:
+            if client is not None and not client.is_closed:
+                await client.aclose()
+            chat_mod._gemini_client = prev
+
+    async def test_open_tui_route(self):
+        from .server import make_app
+        transport = httpx.ASGITransport(app=make_app(chat_only=True))
+        async with httpx.AsyncClient(transport=transport, base_url='http://127.0.0.1:8876') as client:
+            with patch('pet_voice.server.subprocess.Popen') as mock_popen:
+                res = await client.post('/v1/open-tui', json={})
+            self.assertEqual(res.status_code, 200)
+            self.assertEqual(res.json(), {'ok': True})
+            mock_popen.assert_called_once()
+            cmd = mock_popen.call_args.args[0]
+            self.assertTrue(any('start_voice_tui.py' in str(part) for part in cmd))

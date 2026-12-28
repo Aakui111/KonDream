@@ -1,66 +1,73 @@
 # KonDream · 白上吹雪 AI 桌面宠物
 
-**KonDream** 是一款基于 **Live2D** 与本地 **Irodori-TTS**（白上吹雪微调语音模型）的 Windows 桌面宠物应用，结合云端对话大模型（中文回复 + 纯日语同步配音）与定制化 UI（参考 *hololive Dreams* 风格），提供开箱即用的独立桌面窗口体验。
+**KonDream** 是一款基于 **Live2D** 与本地 **Irodori-TTS**（白上吹雪微调语音模型）的 Windows AI 桌面宠物应用，结合云端对话大模型（中文回复 + 纯日语同步配音）与定制化手账风格 UI（参考 *hololive Dreams*），提供开箱即用的独立桌面窗口体验。
 
-> 当前已存档版本：`v0.0.3`（`KonDream-Lite` 便携版，后续开发按增量补丁更新）
+> **当前版本**：`v1.0.0` ｜ **GitHub**：<https://github.com/xeefish/KonDream> ｜ **QQ 交流群**：`1140969441` ｜ **B站**：[x屑鱼 ↗](https://b23.tv/o4zgRpy)
 
 ---
 
 ## 核心特性
 
 ### 1. 独立桌面应用（免浏览器）
-- **单宿主整合**：`KonDream.exe` 直接内嵌 `runtime\python312.dll` 并在进程内运行 FastAPI / Uvicorn 后端，通过系统内置 **Edge WebView2** 渲染界面，无独立 `python.exe` 进程、不弹出外部浏览器。
-- **自定义图标与进程信息**：嵌入すこんぶ图标与 PE 版本信息（任务管理器统一归入 **`KonDream`**）。
+- **单宿主整合**：`KonDream.exe` 直接内嵌 Python 3.12 运行 FastAPI / Uvicorn 后端，通过系统内置 **Microsoft Edge WebView2** 渲染界面，不弹出外部浏览器。
 - **干净退出回收**：绑定 Windows Job Object，关闭窗口时自动停止后端与推理进程并清理临时展开的权重文件。
-- **默认启动体验**：启动加载界面等待 **5 秒**（`MIN_BOOT_MS = 5000`），自动播放欢迎回来 / 问候语音。
+- **内嵌工具入口**：在 **设置 → 工具与监控** 中可直接打开 **语音台** 与 **监控 TUI**（独立终端窗口）。
 
 ### 2. 双引擎本地日语语音合成（Irodori-TTS）
-- **Rust (CUDA) 引擎（启动默认）**：低延迟高速合成，BF16 权重便携存储（启动时流式展开至 FP32，退出自动删除）。
-- **CPU (INT8) 备选引擎**：不占显存，适合无独显或低显存场景。
-- **默认参数**：每次启动固定重置为 **Rust 引擎**、**24 步采样**（`24 步 · 均衡清晰，默认推荐`），运行期间可在设置中临时切换。
-- **音质优化**：短句自然拼接、同轮次种子一致性、高频降噪与淡入淡出处理，并约束提示词输出纯日语以避免 TTS 跳过英文词。
-- **实时状态监控**：支持 Rust 原生监控与同风格 Rich CPU 监控面板（`语音监控.cmd` / `启动语音TUI.cmd`）。
+- **Rust (CUDA) 引擎（默认，`v0.2.0`）**：基于 `Irodori-RSVK-TTS-v5-Small v0.2.0`，支持 SM120 / RTX 5060 加速、参考音频响度修复与 `fp16_acc32` 高速解码；提供 **`24 / 40 / 60` 步**采样（默认 `24` 步）。
+- **CPU (INT8) 备选引擎**：不占显存，适合无独显或低显存场景；保留 **`16 / 24 / 40` 步**采样（默认 `24` 步）。
+- **音质与口型联动**：支持短句自然拼接、同轮次种子一致性、高频降噪与淡入淡出，约束纯日语输出并实时驱动口型与表情动作。
 
-### 3. 对话、历史与长期记忆
-- **支持模型**：
-  - `DeepSeek V4.1 Flash`（`deepseek-flash`）
-  - `Gemini 3.5 Flash-Lite`（`gemini-3.5-flash-lite`）
-- **API 密钥加密存储**：调用 Windows 系统自带 **DPAPI**（`crypt32.dll`）加密保存至 `~/.kondream_keys.json`，零第三方加密依赖、页面不可复制明文。
-- **聊天历史与长期记忆**：
-  - 历史对话本地持久化（`~/.kondream_history.json`），重启后可继续聊天；
-  - 每满 **10 轮对话** 自动提炼摘要写入长期记忆库（`~/.kondream_memory.json`）。
-  - 「历史 → 让吹雪了解我」支持粘贴介绍或导入聊天文件。云端提炼可能计费，600 字以内可直接用原文，确认后保存，后续云端聊天会参考记忆。
-- **气泡即播**：点击任意宠物回复气泡即可重播对应日语语音；支持音量调节（0%–150%）。
+### 3. 云端对话、历史与长期记忆
+- **支持模型**：`DeepSeek V4.1 Flash`（`deepseek-flash`）与 `Gemini 3.5 Flash-Lite`（`gemini-3.5-flash-lite`），自动遵循 Windows 系统代理。
+- **本地加密密钥**：通过 Windows **DPAPI**（`crypt32.dll`）加密保存至 `~/.kondream_keys.json`，零第三方加密依赖。
+- **历史与长期记忆**：对话记录本地持久化（`~/.kondream_history.json`）；支持自动摘要与「历史 → 导入记忆」双模式（**让吹雪了解我** / **关于白上吹雪**），内置人设注入防护。
+- **弹窗草稿与保存提示**：设置、历史与记忆、音乐播放器右下角统一为「保存」，点右上角 `×` / `Esc` 放弃未保存更改；保存成功时底部居中弹出提示。
 
-### 4. Live2D 交互与定制化 UI
-- **口型与动作联动**：语音播放期间实时驱动口型与表情动作，每句只播一遍动作，播完后保持 **2 秒** 再以平滑淡入（`FadeInTime = 1.2s`）恢复至待机 `Idle`。
-- **长按视线跟随**：在 Live2D 画面按住鼠标拖动，模型眼球与头部会平滑跟随视线。
-- **9 部位点击随机语音**（短按 `< 320ms` 触发，与长按互不冲突，各部位 4 条不同风格纯日语语音 + 中文台词，播完 1 秒自动淡出且不入历史）：
-  - 呆毛（`ahoge`）：娇嗔惊讶、敏感炸毛型
-  - 耳朵（`ears`）：软萌怕痒、狐耳抖动型
-  - 头部（`head`）：温柔治愈、享受摸头型
-  - 嘴（`mouth`）：俏皮嘟囔、爱闹咬人型
-  - 手臂（`arms`）：元气互动、拉手邀约型
-  - 身体（`body`）：活泼撒娇、蹭蹭提醒型
-  - 胸部（`chest`）：害羞慌张、傲娇抗议型
-  - 肚脐眼（`navel`）：怕痒炸裂、笑闹躲闪型
-  - 腰部 / 下半身（`lower`）：慌张护裙、害羞跳脚型
-- **特殊事件语音**：换装、新建对话、切换历史对话、启动欢迎回来均配有独立随机语音。
+### 4. Live2D 4K 高清渲染与自适应 UI
+- **原生 4K 贴图高清化**：启用抗锯齿、Mipmap、`16×` 各向异性过滤与 `1.5×–3×` 超采样。
+- **画面显示设置**：设置界面支持 **帧数限制（`30 / 50 / 60 / 120 / 不限`）** 与 **抗锯齿开关（`开启 / 关闭`）**，改动自动持久化。
+- **交互与构图优化**：
+  - 鼠标滚轮按 **5%** 档位缩放模型（`70%–180%`，中键或百分比胶囊点击重置 `100%`）；
+  - 所有窗口尺寸下大腿截断处始终贴齐底边，避免窄高窗口“断腿”；
+  - 发送消息后保持思考动作直至开始输出语音/动作；
+  - 宽屏左右分栏采用半透明磨砂对话框，窄屏上下堆叠模式自动切换为全非透明浅冰白对话框；
+  - 像素级透明通道命中检测，支持 **9 部位随机语音互动** 与长按视线跟随。
+
+### 5. 背景音乐（BGM）系统
+- **独立「音乐」页签**：内置 8 首精选 BGM，支持本地多文件导入（MP3/OGG/WAV/M4A/FLAC，最大 25 MB）、拖拽/按钮排序、单曲循环 / 列表循环 / 随机播放，以及「游戏 BGM」备选栏（移出后可随时加回）。
+- **顶栏迷你播放器**：自适应宽度，支持上一首、播放/暂停、下一首、音量弹出条与一键静音；所有音量调节栏均支持鼠标滚轮 **`±5%`** 微调。角色朗读时自动压低 BGM 音量。
 
 ---
 
 ## 快速开始
 
-### 使用便携版（推荐）
-1. 进入 [KonDream-Lite](file:///d:/work/语音训练/KonDream-Lite) 目录。
-2. 双击运行 [KonDream.exe](file:///d:/work/语音训练/KonDream-Lite/KonDream.exe)。
-3. 首次使用点击右上角 **设置**，填入 DeepSeek 或 Gemini API Key 并点击 **完成**（会自动 DPAPI 加密保存在本机）。
-4. 如需查看实时语音合成状态，可双击 `语音监控.cmd`。
+### 方式一：使用便携版（推荐）
+1. 下载或获取完整便携版压缩包 `KonDream-Lite-v1.0.0.zip` 并解压。
+2. 双击运行 `KonDream-Lite\KonDream.exe`。
+3. 首次使用点击右上角 **设置**，填入 DeepSeek 或 Gemini API Key 并点击 **保存**。
 
-### 应用增量更新补丁
-1. 完全关闭正在运行的 `KonDream.exe`。
-2. 将补丁压缩包（位于 [patches/](file:///d:/work/语音训练/patches)）解压到 `KonDream-Lite` 目录内或同级目录。
-3. 双击运行 **`应用补丁.cmd`**，脚本会自动校验 SHA-256、更新/新增/删除文件并记录 `.patch_version`。
+### 方式二：旧版升级至 `v1.0.0`（通用直通补丁）
+- 适用于 `v0.0.1`、`v0.0.2`、`v0.0.3`、`v0.0.4` 任意版本：
+  1. 完全关闭正在运行的 `KonDream.exe`。
+  2. 将 `KonDream-Lite-patch-v0.0.x-to-v1.0.0.zip` 解压到 `KonDream-Lite` 目录内（或目录内的独立子文件夹）。
+  3. 双击运行 **`应用补丁.cmd`**；更新成功后补丁文件会自动清理删除。
+  4. 重新双击 `KonDream.exe` 即可使用 `v1.0.0`。
+- 若当前为 `v0.0.4`，也可使用轻量增量包 `KonDream-Lite-patch-v0.0.4-to-v1.0.0.zip`。
+
+### 方式三：从源码运行（开发者）
+确保已准备好 `.petservice` 虚拟环境、本地模型权重（`models/`、`outputs/`）、Live2D 资源（`live2d/`）及 `pet_voice/rust_runtime/bin/`。可直接双击根目录的 **`启动桌宠聊天.cmd`** / **`停止桌宠服务.cmd`**，或使用命令行：
+
+```powershell
+# 启动主服务与聊天界面（默认端口 8876）
+.\.petservice\Scripts\python.exe -u -m pet_voice.server --chat --open
+
+# 单独启动语音监控 TUI
+.\.petservice\Scripts\python.exe -X utf8 -u tools\start_voice_tui.py
+
+# 运行单元测试
+.\.petservice\Scripts\python.exe -m unittest pet_voice.test_voice pet_voice.test_chat pet_voice.test_bgm -v
+```
 
 ---
 
@@ -68,69 +75,56 @@
 
 ```text
 .
-├── KonDream-Lite/          # 独立便携版（无损瘦身，约 3.77 GB）
-│   ├── KonDream.exe        # 内嵌 Python + Job Object 宿主启动器
-│   ├── runtime/            # 嵌入式 Python 3.12 + pywebview + FastAPI/Uvicorn
-│   ├── app/                # 业务代码、Live2D、BF16 压缩权重、Rust/CPU 引擎
-│   ├── 使用说明.txt
-│   └── 语音监控.cmd
-├── pet_voice/              # 开发源码（后端 API、引擎适配、记忆/密钥存储、Web UI）
-│   └── web/                # 前端界面、steps.js、chat.js、live2d/avatar.js
-├── desktop/                # 桌面端宿主与打包工具（launcher.c/rc、desktop_window.py、patch_tool.py）
-├── patches/                # 存档清单、源码快照与增量更新补丁包
-│   ├── manifests/          # 各版本文件 SHA-256 清单
-│   ├── archives/           # 各版本源码快照 zip
-│   ├── latest.json         # 当前最新存档版本指针
-│   └── README.md           # 补丁工作流说明
-├── live2d/                 # Live2D 模型与动作资源
-├── models/                 # 基础模型 / DACVAE 解码器
-├── outputs/                # 微调输出与参考音频
-├── tools/                  # 训练、评测、TUI 启动等辅助脚本
+├── pet_voice/              # 核心源码（FastAPI 后端、引擎适配、记忆/密钥/BGM 存储、Web UI）
+│   ├── web/                # 聊天界面、语音台、音乐页、Live2D 渲染脚本与主题资源
+│   └── rust_runtime/       # Rust 引擎文档、配置模板与许可证（bin/ 已忽略）
+├── desktop/                # 桌面端宿主启动器、打包与增量补丁工具（patch_tool.py / archive.py）
+├── tools/                  # 辅助脚本（start_voice_tui.py、desktop_menu.py 等）
+├── patches/                # 补丁工作流说明与版本更新日志（压缩包与清单已忽略）
+├── configs/                # 训练配置示例
 ├── PET_VOICE.md            # 语音服务技术文档
-├── IRODORI_V5_SETUP.md     # Irodori v5 环境说明
-└── DATASET_HANDOFF_CN.md   # 数据集说明
+├── IRODORI_V5_SETUP.md     # Irodori v5 训练环境说明
+├── DATASET_HANDOFF_CN.md   # 数据集说明
+└── 项目交接.md              # 开发交接记录
 ```
 
----
-
-## 资源占用参考（KonDream-Lite）
-
-- **本地磁盘占用（静态）**：约 **`3.77 GB`（3,862.4 MB）**
-  - BF16 压缩语音模型（`app/outputs/`）：`2,271.0 MB`（58.8%）
-  - Rust CUDA 推理库（`app/pet_voice/rust_runtime/`）：`496.8 MB`（12.9%）
-  - DACVAE 解码器（`app/models/`）：`416.2 MB`（10.8%）
-  - CPU 备选引擎依赖（`.petcpu/` + `Irodori-TTS/`）：`561.3 MB`（14.6%）
-  - 软件本体（`runtime/` + `live2d/` + `web/` + 启动器与代码）：约 `117 MB`（3.0%）
-  - *注：Rust CUDA 模式运行期间会临时展开 `model.safetensors`（约 `4.42 GB`），退出后自动删除。*
-- **运行内存（Rust CUDA 模式实测）**：物理内存工作集约 **`1.35 GB`**（其中 `irodori.exe` 897 MB、`msedgewebview2.exe` 393 MB、`KonDream.exe` 88 MB）；显存占用约 **`2.2–2.3 GiB`**。
+> 模型权重（`models/`、`outputs/`）、Live2D 模型（`live2d/`）、运行环境（`.petservice/`、`.petcpu/`）、便携包（`KonDream-Lite/`、`dist/`）与个人密钥文件均按 `.gitignore` 规则留在本地，不纳入 Git 仓库。
 
 ---
 
-## 存档与补丁打包命令
+## 环境要求与资源占用
 
-使用 [patch_tool.py](file:///d:/work/语音训练/desktop/patch_tool.py) 管理版本存档与增量补丁：
-
-```powershell
-# 查看自上次存档以来的改动
-KonDream-Lite\runtime\python.exe -E -s -B -X utf8 desktop\patch_tool.py status
-
-# 生成增量补丁（内置 README.txt、校验与一键应用脚本）并自动存档新版本
-KonDream-Lite\runtime\python.exe -E -s -B -X utf8 desktop\patch_tool.py build --to v0.0.4 --note "更新说明"
-
-# 仅创建存档（不生成补丁）
-KonDream-Lite\runtime\python.exe -E -s -B -X utf8 desktop\patch_tool.py snapshot --version v0.0.4 --note "备注"
-```
+- **系统**：Windows 10 / 11 x64（已安装 Microsoft Edge WebView2 Runtime）
+- **显卡**：推荐支持 CUDA 的 NVIDIA 显卡（RTX 30/40/50 系，实测 8 GB 显存流畅运行）；也可切换至 CPU（INT8）模式
+- **便携版体积参考**：静态约 `3.77 GB`（压缩包约 `2.74 GiB`）；Rust CUDA 模式运行期间临时展开权重，退出后自动清理
 
 ---
 
-## 说明与致谢
-- 本项目使用 **Windows DPAPI** 保护本地 API Key，**不会**将密钥写入软件目录或前端 `localStorage`。
-- 请确保本地已安装 **Microsoft Edge WebView2 Runtime**（Windows 10/11 通常已内置）及支持 CUDA 的 NVIDIA 显卡驱动（或切换至 CPU INT8 模式运行）。
-- 本项目仅限个人学习、研究与非商业交流使用。
+## 第三方来源与致谢（Third-Party Sources & Attributions）
 
-## 开发交接与版本历史
+本项目为非商业粉丝向开源项目（Fan Project）。所有第三方代码、模型与素材的版权均归其各自原作者或权利方所有。
 
-- 新会话交接摘要见 项目交接.md。每次重要工作后记录日期、改动、测试结果和待办。
-- 项目源码由根目录 Git 管理，使用 git log --oneline -10 查看版本。模型、数据集、密钥和发行包按 .gitignore 规则留在本地。
-- Irodori-TTS/ 是独立嵌套仓库，由其自身 Git 管理。
-- 维护约定见 [AGENTS.md](AGENTS.md)，长任务按阶段记录，便于从其他对话接续。
+### 1. 语音合成模型与推理引擎
+- **Irodori-TTS v5 Small**：基础日语语音合成模型与训练框架（MIT License）。
+- **DACVAE**：日语音频编解码器权重（许可见 `pet_voice/rust_runtime/licenses/dacvae.txt`）。
+- **Irodori-RSVK-TTS-v5-Small**：原生 Rust（CUDA / Vulkan）推理引擎与监控 TUI（<https://github.com/HELPMEEADICE/Irodori-RSVK-TTS-v5-Small>，许可见 `pet_voice/rust_runtime/licenses/`）。
+
+### 2. 前端与 Live2D 渲染库
+- **PixiJS v6.5.10**：2D WebGL 渲染引擎（MIT License，见 `pet_voice/web/live2d/pixi-LICENSE.txt`）。
+- **@pixi/unsafe-eval**：PixiJS CSP 兼容插件（MIT License，见 `pet_voice/web/live2d/csp-LICENSE.txt`）。
+- **pixi-live2d-display**：PixiJS Live2D 集成库（MIT License，见 `pet_voice/web/live2d/display-LICENSE.txt`）。
+- **Live2D Cubism Core for Web**：Live2D 官方核心运行时（Live2D Proprietary Software License，见 `pet_voice/web/live2d/live2d-core-LICENSE.txt`）。
+
+### 3. 后端、桌面端与工具依赖
+- **Python 3.12 / FastAPI / Uvicorn / Starlette / Pydantic / httpx / Rich / psutil**
+- **pywebview / Microsoft Edge WebView2**
+
+### 4. 游戏素材、背景音乐与角色 IP 声明
+- **holodori-archive**：部分界面视觉参考与游戏素材来源（<https://holodori-archive.fyi>）。
+- **版权声明**：角色 **白上吹雪（Shirakami Fubuki）** 及 *hololive Dreams* 相关的 Live2D 模型/动作/表情、界面视觉元素、背景音乐（BGM）与音效等素材，著作权及一切权利均归 **COVER Corporation / hololive production** 及相关版权方所有。
+- 本项目与 COVER Corporation、hololive production 及相关游戏官方无任何从属、合作或授权关系，仅供个人学习与非商业交流使用。如版权方提出移除请求，将立即删除相关内容。
+
+### 5. 云端对话接口（由用户自行配置）
+- **DeepSeek API**（<https://platform.deepseek.com/>）
+- **Google Gemini API**（<https://ai.google.dev/>）
+- 本项目不包含任何内置密钥，API Key 仅保存在用户本机 DPAPI 加密文件中。

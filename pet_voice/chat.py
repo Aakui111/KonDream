@@ -90,11 +90,9 @@ def _get_client() -> httpx.AsyncClient:
 def _get_gemini_client() -> httpx.AsyncClient:
     global _gemini_client
     if _gemini_client is None or _gemini_client.is_closed:
-        transport = httpx.AsyncHTTPTransport(retries=1, trust_env=True)
         _gemini_client = httpx.AsyncClient(
             timeout=httpx.Timeout(60, connect=10),
             limits=httpx.Limits(max_keepalive_connections=4, keepalive_expiry=60.0),
-            transport=transport,
             trust_env=True,
         )
     return _gemini_client
