@@ -79,13 +79,9 @@
 │   ├── web/                # 聊天界面、语音台、音乐页、Live2D 渲染脚本与主题资源
 │   └── rust_runtime/       # Rust 引擎文档、配置模板与许可证（bin/ 已忽略）
 ├── desktop/                # 桌面端宿主启动器、打包与增量补丁工具（patch_tool.py / archive.py）
-├── tools/                  # 辅助脚本（start_voice_tui.py、desktop_menu.py 等）
-├── patches/                # 补丁工作流说明与版本更新日志（压缩包与清单已忽略）
-├── configs/                # 训练配置示例
-├── PET_VOICE.md            # 语音服务技术文档
-├── IRODORI_V5_SETUP.md     # Irodori v5 训练环境说明
-├── DATASET_HANDOFF_CN.md   # 数据集说明
-└── 项目交接.md              # 开发交接记录
+├── tools/                  # 语音监控 TUI（start_voice_tui.py）
+├── 启动桌宠聊天.cmd          # 启动服务并打开聊天界面
+└── 停止桌宠服务.cmd          # 停止后台服务进程
 ```
 
 > 模型权重（`models/`、`outputs/`）、Live2D 模型（`live2d/`）、运行环境（`.petservice/`、`.petcpu/`）、便携包（`KonDream-Lite/`、`dist/`）与个人密钥文件均按 `.gitignore` 规则留在本地，不纳入 Git 仓库。

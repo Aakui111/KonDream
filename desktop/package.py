@@ -61,8 +61,6 @@ s=s.replace('    def close(self):\n        self._stop_process()', '''    def clo
 engine.write_text(s,encoding='utf8')
 copy(root/'tools/start_voice_tui.py',out/'tools/start_voice_tui.py')
 copy(root/'desktop/portable_monitor.py',out/'portable_monitor.py')
-copy(root/'desktop/monitor.cmd',app/'语音监控.cmd')
-copy(root/'desktop/Lite说明.txt',app/'使用说明.txt')
 print(app)
 
 

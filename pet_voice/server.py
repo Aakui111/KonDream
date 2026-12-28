@@ -428,30 +428,6 @@ def make_app(factory=RustVoice, *, open_url=None, chat_only=False, factories=Non
     async def studio():
         return FileResponse(STATIC / "index.html")
 
-    @app.get("/compare")
-    async def compare():
-        return FileResponse(STATIC / "compare.html")
-
-    @app.get("/compare.css")
-    async def compare_css():
-        return FileResponse(STATIC / "compare.css", media_type="text/css")
-
-    @app.get("/compare.js")
-    async def compare_js():
-        return FileResponse(STATIC / "compare.js", media_type="text/javascript")
-
-    @app.get("/samples/{group}/{name}")
-    async def sample(group: str, name: str):
-        import re
-        if group not in ("cpu", "cpu_fast") or not re.fullmatch(
-            r"test_(name|short|long)_(8|12|24)_20_(300)?[012]\.wav", name
-        ):
-            raise HTTPException(404)
-        path = ROOT / "outputs/voice_bench" / group / name
-        if not path.is_file():
-            raise HTTPException(404)
-        return FileResponse(path, media_type="audio/wav")
-
     @app.get("/icon.svg")
     async def icon():
         return FileResponse(STATIC / "icon.svg", media_type="image/svg+xml")

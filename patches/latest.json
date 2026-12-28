@@ -1,7 +1,0 @@
-{
-  "version": "v1.0.0",
-  "created_at": "2026-12-28T17:06:25+08:00",
-  "note": "KonDream v1.0.0：升级 Rust 引擎至 v0.2.0、修复 Gemini 系统代理、按引擎区分采样步数、4K 渲染与滚轮缩放/调音、画面显示/工具与监控/关于与第三方来源设置分组、宽窄屏自适应对话框、移除便携版 语音监控.cmd 并重写 使用说明.txt。",
-  "manifest": "patches/manifests/v1.0.0.json",
-  "source_archive": "patches/archives/v1.0.0-source.zip"
-}

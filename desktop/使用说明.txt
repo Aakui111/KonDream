@@ -1,9 +1,0 @@
-﻿KonDream  2026.12.19  Windows x64 便携版
-
-完整解压到可写的短路径（例如 D:\KonDream），双击“KonDream.exe”。请将 app 和 runtime 与主程序放在一起。需要 Windows 10/11 x64 和 Microsoft Edge，已内置 Python 运行库，无需安装 Python 或 Rust。预留至少 8 GB 解压空间。
-
-默认通过 Rust/CUDA 使用 3000 步合并模型，需要兼容 CUDA 13.3 的 NVIDIA 驱动。没有独显时在设置中选择 CPU（INT8）。首次朗读需要加载模型。点击“语音台”可以不使用云端 API 测试本地语音。打开主程序后可双击“语音监控.cmd”，在 Rust 和 CPU 模式间切换时监控会随之切换。退出程序请关闭打开的语音台、监控和主窗口。
-
-文字聊天支持 DeepSeek 和 Gemini。使用云端接口会向选定服务发送对话及相关上下文，可能计费。密钥经 Windows DPAPI 加密，保存在当前账户下。聊天历史与记忆保存在用户目录 .kondream_history.json 和 .kondream_memory.json，密钥文件为 .kondream_keys.json。与同一账户运行的项目版共用这些数据；不要将它们发给他人。程序目录可移动，以上个人数据不会随目录迁移。运行日志和 Edge 独立配置在 %LOCALAPPDATA%\KonDreamDesktop。
-
-程序未签名，供个人本机使用。模型、角色、音色与依赖资源适用各自的许可和授权范围。未附带额外的 SilentCipher 水印模型。
