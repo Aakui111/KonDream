@@ -6,6 +6,16 @@
 
 ---
 
+## 界面预览
+
+![宽屏主界面](docs/preview/main_wide.png)
+
+| 窄屏上下模式 | 音乐播放器 | 设置界面 |
+| :---: | :---: | :---: |
+| ![窄屏上下模式](docs/preview/main_compact.png) | ![音乐播放器](docs/preview/music.png) | ![设置界面](docs/preview/settings.png) |
+
+---
+
 ## 核心特性
 
 ### 1. 独立桌面应用（免浏览器）
@@ -72,6 +82,7 @@
 │   └── rust_runtime/       # Rust 引擎文档、配置模板与许可证（bin/ 已忽略）
 ├── desktop/                # 桌面端宿主启动器、打包与增量补丁工具（patch_tool.py / archive.py）
 ├── tools/                  # 语音监控 TUI（start_voice_tui.py）
+├── docs/preview/           # README 界面预览截图
 ├── 启动桌宠聊天.cmd          # 启动服务并打开聊天界面
 └── 停止桌宠服务.cmd          # 停止后台服务进程
 ```
