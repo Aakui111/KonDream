@@ -483,6 +483,7 @@ function playTransientSpeech(key,list,{think=false,fade=true,fromUserGesture=fal
       row=add(line.zh,false,line.ja);
       if(enterClass)row.classList.add(enterClass);
       bubble=row.firstElementChild;
+      if(fade) transientTimers.set(row,null);
     }
     return row;
   };
@@ -502,15 +503,15 @@ function playTransientSpeech(key,list,{think=false,fade=true,fromUserGesture=fal
   p.onStart=()=>{
     ensureRow();
     if(bubble?.classList.contains('speakable'))p.bubble=bubble;
-    if(fade)p.onDone=scheduleWelcomeFade(row);
   };
   p.onFail=()=>{
     if(!fade&&!row)ensureRow();
-    else if(fade&&row)scheduleWelcomeFade(row,2600)();
+    else if(fade&&row)scheduleFade(row,2600);
   };
   p.onAutoplayBlocked=()=>{
     ensureRow();
-    queueAutoplayRetry(line,fade?row:null,{fade,bubble});
+    if(fade)scheduleFade(row,2600);
+    queueAutoplayRetry(line,fade?row:null,{bubble});
   };
   if(line.pose)p.pose=line.pose;
   speak(line.ja,p,line.zh);
@@ -541,14 +542,24 @@ function prefetchCharacter(charId){
   }).catch(()=>{});
 }
 const mainCard=document.querySelector('main');
-function scheduleWelcomeFade(row,delayMs=1000){
-  return ()=>setTimeout(()=>{
-    if(!row?.isConnected)return;
-    row.classList.add('fade-out');
-    setTimeout(()=>row.remove(),320);
-  },delayMs);
+// Only temporary rows are registered. A replay owns the row until it stops.
+const transientTimers=new WeakMap();
+function cancelFade(row){
+  if(!transientTimers.has(row))return;
+  clearTimeout(transientTimers.get(row));
+  row.classList.remove('fade-out');
+  transientTimers.set(row,null);
 }
-function queueAutoplayRetry(line,row,{fade=false,bubble=null}={}){
+function scheduleFade(row,delay=1000){
+  if(!transientTimers.has(row))return;
+  cancelFade(row);
+  transientTimers.set(row,setTimeout(()=>{
+    if(!row.isConnected)return;
+    row.classList.add('fade-out');
+    transientTimers.set(row,setTimeout(()=>row.remove(),320));
+  },delay));
+}
+function queueAutoplayRetry(line,row,{bubble=null}={}){
   const retryCharId=activeCharId();
   const retry=e=>{
     document.removeEventListener('pointerdown',retry,true);
@@ -564,7 +575,7 @@ function queueAutoplayRetry(line,row,{fade=false,bubble=null}={}){
       targetBubble.setAttribute('aria-pressed','true');
       targetBubble.ariaDescription='正在生成日语语音，点击可取消';
     }
-    if(fade&&row)p.onDone=scheduleWelcomeFade(row);
+    cancelFade(row);
     speak(line.ja,p,line.zh);
   };
   document.addEventListener('pointerdown',retry,true);
@@ -749,6 +760,7 @@ function add(text,user=false,read=false){
       const p=prepare();
       p.fromUserGesture=true;
       p.bubble=bubble;
+      cancelFade(row);
       bubble.classList.add('is-loading');
       bubble.setAttribute('aria-pressed','true');
       bubble.ariaDescription='点击取消语音准备';
@@ -769,7 +781,7 @@ function stop(soft=false,smoothReset=false){
   p.ctx?.close().catch(()=>{});
   if(p.id)fetch('/v1/turns/'+p.id,{method:'DELETE'}).catch(()=>{});
   notice('');
-  if(soft===true&&p.onDone)p.onDone();
+  scheduleFade(p.bubble?.parentElement);
 }
 function prepare(){
   stop();
