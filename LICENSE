@@ -1,21 +1,39 @@
-MIT License
+KonDream 非商业使用许可协议 1.0
+KonDream Non-Commercial License 1.0
 
 Copyright (c) 2026 xeefish
+项目地址 https://github.com/xeefish/KonDream
 
-Permission is hereby granted, free of charge, to any person obtaining a copy
-of this software and associated documentation files (the "Software"), to deal
-in the Software without restriction, including without limitation the rights
-to use, copy, modify, merge, publish, distribute, sublicense, and/or sell
-copies of the Software, and to permit persons to whom the Software is
-furnished to do so, subject to the following conditions:
+一、适用范围
 
-The above copyright notice and this permission notice shall be included in all
-copies or substantial portions of the Software.
+本协议适用于权利人 xeefish 有权许可且随附本协议发布的 KonDream 原创代码与文档（下称“本软件”），包括其全部或实质性部分。第三方内容另有许可或权利声明的，依其规定。
 
-THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR
-IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY,
-FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE
-AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER
-LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
-OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
-SOFTWARE.
+二、允许的非商业使用
+
+在遵守本协议的前提下，权利人授予你全球范围内、免费、非独占的许可，允许你为非商业目的下载、安装、运行、复制、学习、研究、修改本软件，制作衍生作品，并免费分享原版或修改版的源码及可执行文件。
+
+三、署名与再分发
+
+再分发本软件或含有本软件的衍生作品时，须随附本协议全文，在源码或随附文档中保留上述版权声明、作者署名、项目地址及相关第三方声明。修改版须注明已修改及主要改动，不得冒充官方版本或暗示获得原作者背书。再分发时不得移除或放宽本协议对本软件的非商业限制。
+
+四、商业使用须另行授权
+
+未经权利人事先书面许可，不得直接或间接利用本软件或含有本软件的衍生作品开展商业活动、获取商业利益或谋取报酬。即使免费提供软件或尚未实现盈利，以下用途也须事先取得书面许可：
+
+1. 出售、出租、倒卖、收费下载、付费代装，或以会员、订阅、付费群等方式提供软件或访问权限。
+2. 将本软件集成到商业项目、产品或服务中，或用于企业商业运营、付费托管、收费接口及客户交付。
+3. 利用本软件进行广告变现、商业推广、带货、引流获客或制作营利性内容。
+
+权利人保留另行授予商业许可的权利。如需商业使用，请通过项目主页联系 xeefish。单独书面许可仅在约定范围内有效。
+
+五、第三方权利与既有许可
+
+本协议不授予第三方代码、模型及权重、角色形象、商标、Live2D 资源、音乐、音效或其他第三方素材的使用权。使用或分发这些内容须自行确认并遵守相应许可，必要时另行取得授权。
+
+本协议不追溯改变此前已按 MIT 或其他许可授予的权利，也不限制适用法律规定无需许可即可行使的权利。
+
+六、终止与免责声明
+
+违反本协议时，本协议授予你的许可自动终止。除非另有合法依据，你须停止使用和分发本软件。
+
+在适用法律允许的最大范围内，本软件按现状提供，权利人不作任何明示或默示保证，包括适销性、特定用途适用性及不侵权保证。权利人不对因使用或无法使用本软件而产生的损失承担责任。法律规定不得免除的责任除外。

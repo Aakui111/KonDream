@@ -10,6 +10,8 @@
 
 > **对话与配音**　DeepSeek 或 Gemini 联网生成回复，需自备 API Key。Irodori-TTS 在本地合成语音，支持 NVIDIA 显卡或 CPU 推理。
 
+> **非商业许可** · 允许免费下载、使用、修改和分享。再分发须保留署名和许可，商业用途须事先获得书面授权。[查看完整条款](LICENSE)
+
 ## 实机预览
 
 点击图片查看原图。
@@ -106,7 +108,7 @@
 
 ## 第三方来源与致谢（Third-Party Sources & Attributions）
 
-本项目为非商业粉丝向开源项目（Fan Project）。所有第三方代码、模型与素材的版权均归其各自原作者或权利方所有。
+本项目为非商业粉丝向源码公开项目（Fan Project）。所有第三方代码、模型与素材的版权均归其各自原作者或权利方所有。
 
 ### 1. 语音合成模型与推理引擎
 - **Irodori-TTS v5 Small**：基础日语语音合成模型与训练框架（MIT License）。
@@ -135,8 +137,16 @@
 
 ---
 
-## 开源协议（License）
+## 使用许可
 
-- **自研源码**：采用 [MIT License](LICENSE) 开源（`Copyright (c) 2026 xeefish`）。
-- **第三方组件与运行时**：Irodori-TTS、Irodori-RSVK-TTS-v5-Small、DACVAE、PixiJS、Live2D Cubism Core 等依赖各自遵循其原有许可证，详见上文「第三方来源与致谢」及对应 `licenses/` 文件。
-- **角色 IP 与媒体素材**：角色形象、微调语音权重及 *hololive Dreams* 相关美术、BGM、音效等素材版权归 **COVER Corporation / hololive production** 及各自权利方所有，**不包含在 MIT 授权范围内**，仅供个人学习与非商业同人交流使用。
+KonDream 原创代码与文档采用 [KonDream 非商业使用许可协议 1.0](LICENSE)。源码公开，限非商业使用。
+
+| 用途 | 条件 |
+| --- | --- |
+| 个人使用、学习、研究、修改及二次开发 | 非商业用途免费 |
+| 免费分享源码、修改版或便携包 | 保留 xeefish 署名、版权声明、项目链接及许可全文，修改版须说明主要改动 |
+| 收费分发、付费代装、广告变现、商业推广或集成到商业产品和服务 | 须事先取得 xeefish 的书面授权 |
+
+本许可自随附该协议的修订起适用。[v1.1.1 标签中的源码](https://github.com/xeefish/KonDream/blob/v1.1.1/LICENSE)及此前已按 MIT 许可提供的副本仍适用原许可。
+
+第三方依赖、角色形象、语音权重、Live2D 资源及游戏影音素材的权利归各自权利人所有。分享含有这些内容的版本前，请另行确认分发权限。
