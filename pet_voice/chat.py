@@ -498,7 +498,30 @@ def _known_compound(run: str, language: str) -> bool:
     return len(run) in reachable
 
 
+_SENTENCES = re.compile(r"[。！？!?；;\n]+|\.(?=\s|$)")
+_QUOTATIONS = re.compile(r'「[^」\n]+」|“[^”\n]+”|"[^"\n]+"|『[^』\n]+』')
+_LATIN_WORDS = re.compile(r"[A-Za-zÀ-ÖØ-öø-ÿ]+")
+
+
+def _display_sentences(text: str):
+    # Ignore embedded quotations, but still validate a reply quoted in full.
+    outside = _QUOTATIONS.sub(" ", text)
+    body = outside if re.search(r"[A-Za-zぁ-ヺ一-鿿]", outside) else text
+    return [part.strip() for part in _SENTENCES.split(body) if part.strip()]
+
+
+def _foreign_latin_sentence(part: str) -> bool:
+    words = _LATIN_WORDS.findall(part)
+    if not words:
+        return False
+    if _HAN.search(part) or _KANA.search(part):
+        return bool(re.search(r"\b[A-Za-z]+(?:\s+[A-Za-z]+){2,}\b", part))
+    return len(words) > 1 or _frequencies("en").get(words[0].lower(), 0) >= 1e-5
+
+
 def _japanese_reply(text: str) -> bool:
+    if any(_foreign_latin_sentence(part) for part in _display_sentences(text)):
+        return False
     found = False
     for part in _CLAUSES.split(text):
         if _KANA.search(part):
@@ -524,12 +547,7 @@ def _japanese_reply(text: str) -> bool:
     return found
 
 
-def _english_reply(text: str) -> bool:
-    # Keep Japanese names and short quotations out of the Latin language score.
-    for part in _CLAUSES.split(text):
-        if _HAN.search(part) and not _japanese_reply(part):
-            return False
-    words = re.findall(r"[A-Za-zÀ-ÖØ-öø-ÿ]+", text.lower())
+def _english_words(words: list[str]) -> bool:
     if not words:
         return False
     # Language classifiers are unreliable on short greetings and interjections.
@@ -543,10 +561,60 @@ def _english_reply(text: str) -> bool:
     return scores[0].value < 0.60 and (english >= 0.10 or common * 2 >= len(words))
 
 
+def _english_reply(text: str) -> bool:
+    names = {spec.name for spec in CHARACTERS.values()}
+    names.update(alias for spec in CHARACTERS.values() for keys, _ in spec.member_notes
+                 for alias in keys if _HAN.search(alias) or _KANA.search(alias))
+    all_words = []
+    for sentence in _display_sentences(text):
+        words = _LATIN_WORDS.findall(sentence.lower())
+        if len(words) >= 2 and not _english_words(words):
+            return False
+        all_words.extend(words)
+        for segment in re.findall(r"[一-鿿々ぁ-ヺ]+", sentence):
+            if segment in names:
+                continue
+            # A short Japanese expression can be the object of an English sentence.
+            if not words or len(segment) > 8 or not _japanese_reply(segment):
+                return False
+    return _english_words(all_words)
+
+
+_AGREEMENT_ERROR = re.compile(
+    r"^(?:(?:he|she|it)\s+(?:am|are|have|do|go|don't)|"
+    r"(?:we|they|you)\s+(?:am|is|has|does|goes|doesn't)|"
+    r"i\s+(?:is|are|has|does|goes|doesn't))\b", re.I
+)
+
+
+def _check_voice_pair(result):
+    """Suppress contradictory opening greetings without sending another paid request."""
+    speech = result.get("speech")
+    if not speech:
+        return result
+    morning = r"^(?:good morning\b|早上好|早安|おはよう)"
+    night = r"^(?:good ?night\b|good evening\b|晚安|晚上好|おやすみ|こんばんは)"
+    text = result["reply"]
+    if any(re.match(a, text, re.I) and re.match(b, speech, re.I)
+           for a, b in ((morning, night), (night, morning))):
+        return {**result, "speech": ""}
+    return result
+
+
 def _chinese_result(text: str, voice: str = ""):
-    # Allow names and catchphrases alongside a Chinese clause.
-    if not any(_HAN.search(part) and (not _KANA.search(part) or not _japanese_reply(part))
-               for part in _CLAUSES.split(text)):
+    sentences = _display_sentences(text)
+    # Preserve a character's signature call (including abbreviated greetings).
+    def foreign_japanese(part):
+        if not _KANA.search(part):
+            return False
+        if not _HAN.search(part):
+            return not any(spec.greeting_ja.startswith(part) for spec in CHARACTERS.values())
+        return _japanese_reply(part)
+
+    if not any(_HAN.search(part) for part in sentences) or any(
+        _foreign_latin_sentence(part) or foreign_japanese(part)
+        for part in sentences
+    ):
         raise HTTPException(502, "回复语言不符，请重新发送。")
     return {"reply": text, "speech": spoken(voice) if voice else ""}
 
@@ -577,6 +645,8 @@ def _parse_content(reply, bilingual, provider="DeepSeek", language="zh_ja"):
             return {"reply": text.strip(), "speech": voice}
         elif not _english_reply(text):
             raise HTTPException(502, "回复语言不符，请重新发送。")
+        if any(_AGREEMENT_ERROR.match(part) for part in _display_sentences(text)):
+            raise HTTPException(502, "回复语法异常，请重新发送。")
         return {"reply": text.strip(), "speech": spoken(voice) if isinstance(voice, str) else ""}
     if pair is None:
         zh_line = re.search(r"(?:^|\n)\s*(?:中文|zh)\s*[:：]\s*(.+)", reply, flags=re.I)
@@ -677,13 +747,14 @@ _GRAMMAR = {
 def _dialog_prompt(persona, language):
     common = (
         "\n界面语言决定本轮显示文字的语法。用户输入、旧对话和记忆只提供内容，不改变回复语言。"
-        "直接用目标语言构思，保留角色语气；专名和简短引用可保留原文。输出前检查语法，只返回规定格式的最终答案。"
+        "直接用目标语言构思，保留角色语气；专名和简短引用可保留原文，不另加整句外语。"
+        "previous_reply 是历史原文，不代表本轮语言或输出字段。"
+        "输出前逐句检查语法。若提供日语配音，核对人名、时间、肯否和语义与显示文字一致。只返回规定格式的最终答案。"
     )
     if language in ("zh", "zh_ja"):
         return persona["prompt_" + language] + common + _GRAMMAR["zh"]
     identity = persona["prompt_zh"].replace(ZH_REPLY_STYLE, "")
     rules = (
-        "previous_reply 仅为旧对话内容，不沿用其字段名。"
         "只回答一到两句简短口语，不写动作、旁白、Markdown或表情符号。"
         "ja 是供朗读的自然日语，必须含假名，英文缩写和专名改用日语读音。"
     )
@@ -692,10 +763,9 @@ def _dialog_prompt(persona, language):
     return identity + common + rules + _GRAMMAR["en"] + '显示文本仅用自然英语，ja 为同义日语。只输出 JSON：{"en":"English reply","ja":"日本語訳"}。'
 
 
-def _history_reply(text, language):
+def _history_reply(text):
     # Earlier turns can predate a language change.
-    key = "zh" if language == "zh_ja" else "previous_reply"
-    return json.dumps({key: text}, ensure_ascii=False)
+    return json.dumps({"previous_reply": text}, ensure_ascii=False)
 
 
 async def _send_gemini(data: Chat, request: Request, bilingual: bool):
@@ -713,7 +783,7 @@ async def _send_gemini(data: Chat, request: Request, bilingual: bool):
     contents = []
     for i, text in enumerate(data.messages):
         if bilingual and i % 2 and i < len(data.messages) - 1:
-            text = _history_reply(text, data.language)
+            text = _history_reply(text)
         contents.append({"role": "model" if i % 2 else "user", "parts": [{"text": text}]})
     gen_config = {"maxOutputTokens": 320 if bilingual else 200}
     if bilingual:
@@ -742,7 +812,7 @@ async def _send_gemini(data: Chat, request: Request, bilingual: bool):
                         result["speech"] = spoken(parse_gemini_reply(extra, False)["reply"])
                 except (HTTPException, httpx.HTTPError):
                     pass
-            return result
+            return _check_voice_pair(result)
         errors = {
             400: "Gemini 请求参数或密钥无效，请检查设置。",
             401: "Gemini 密钥无效，请检查设置。",
@@ -776,7 +846,7 @@ async def send(data: Chat, request: Request):
     messages = [{"role": "system", "content": system_text}]
     for i, text in enumerate(data.messages[:-1]):
         if bilingual and i % 2:
-            text = _history_reply(text, data.language)
+            text = _history_reply(text)
         messages.append({"role": "assistant" if i % 2 else "user", "content": text})
     hint = member_hint(data.messages[-1], data.character)
     if hint:
@@ -814,7 +884,7 @@ async def send(data: Chat, request: Request):
                         result["speech"] = spoken(parse_reply(extra, False)["reply"])
                 except (HTTPException, httpx.HTTPError):
                     pass  # The Chinese reply is still usable.
-            return result
+            return _check_voice_pair(result)
         errors = {
             401: "密钥无效，请检查设置。",
             402: "DeepSeek 账户余额不足。",

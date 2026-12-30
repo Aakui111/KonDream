@@ -100,11 +100,14 @@ class ReplyTests(unittest.IsolatedAsyncioTestCase):
                     ("ja", '{"ja":"こんにちは！"}', "こんにちは！"),
                 ]:
                     data = Chat(language=language, model=model, character=character,
-                                messages=["你好", "下午好", "再打个招呼"])
+                                messages=["你好", "Good morning!", "再打个招呼"])
                     with patch.object(httpx.AsyncClient, "post", return_value=response(raw)) as api:
                         self.assertEqual(await send(data, req), {"reply": expected, "speech": "こんにちは！"})
                         self.assertEqual(api.call_count, 1)
                         body = api.call_args.kwargs["json"]
+                        old = (body["messages"][2]["content"] if "messages" in body
+                               else body["contents"][1]["parts"][0]["text"])
+                        self.assertEqual(json.loads(old), {"previous_reply": "Good morning!"})
                         prompt = (body["messages"][0]["content"] if "messages" in body
                                   else body["systemInstruction"]["parts"][0]["text"])
                         markers = {"zh_ja": "量词和语气词", "en_ja": "subject–verb agreement", "ja": "助詞、活用"}
@@ -113,6 +116,42 @@ class ReplyTests(unittest.IsolatedAsyncioTestCase):
                         if language != "zh_ja":
                             self.assertNotIn("用简体中文", prompt)
                             self.assertIn('"en"' if language == "en_ja" else "仅用日语", prompt)
+
+    def test_foreign_sentences_names_and_agreement(self):
+        for parse, response in [(parse_reply, result), (parse_gemini_reply, gemini_result)]:
+            for lang, text in [
+                ("zh_ja", "你好！How are you today?"),
+                ("zh_ja", "こんにちは！你好！"),
+                ("zh_ja", "今日はいい天気ですね。你好！"),
+                ("en_ja", "I am fine! 今日はいい天気だね。"),
+                ("en_ja", "I like it. Bonjour tout le monde!"),
+                ("en_ja", "She go to school every day."),
+                ("ja", "今日は晴れです。Hello!"),
+            ]:
+                with self.subTest(lang=lang, text=text), self.assertRaises(HTTPException):
+                    parse(response(text), True, lang)
+            for lang, text in [
+                ("en_ja", "Yes, 白上吹雪!"), ("en_ja", "I like 大神澪!"),
+                ("en_ja", "She goes to school every day."),
+                ("zh_ja", "请问「おはよう」是什么意思？"),
+                ("en_ja", "What does “今日はいい天気ですね” mean?"),
+            ]:
+                self.assertEqual(parse(response(text), True, lang)["reply"], text)
+
+    async def test_opposite_greetings_keep_text_without_extra_request(self):
+        req = SimpleNamespace(headers={"x-deepseek-key": "test", "x-gemini-key": "test"})
+        for model, response in [("deepseek-flash", result), ("gemini-3.5-flash-lite", gemini_result)]:
+            for lang, raw, expected in [
+                ("en_ja", '{"en":"Good morning!","ja":"おやすみなさい。"}', "Good morning!"),
+                ("zh_ja", '{"zh":"晚安！","ja":"おはよう！"}', "晚安！"),
+                ("en_ja", '{"en":"Good morning!","ja":"おはよう！"}', "Good morning!"),
+            ]:
+                data = Chat(language=lang, model=model, messages=["Hello"])
+                with patch.object(httpx.AsyncClient, "post", return_value=response(raw)) as api:
+                    output = await send(data, req)
+                    self.assertEqual(output["reply"], expected)
+                    self.assertEqual(output["speech"], "おはよう！" if lang == "en_ja" and "おはよう" in raw else "")
+                    self.assertEqual(api.call_count, 1)
 
     def test_short_and_mixed_replies(self):
         for parse, response in [(parse_reply, result), (parse_gemini_reply, gemini_result)]:
@@ -215,7 +254,7 @@ class ReplyTests(unittest.IsolatedAsyncioTestCase):
         async def fake(client,url,*,json,headers):
             assert len(json['messages'])==6
             assert json['messages'][1]['content']=='你好'
-            assert '"zh"' in json['messages'][4]['content']
+            assert '"previous_reply"' in json['messages'][4]['content']
             return result('{"zh":"挺好的。","ja":"いい感じだよ。"}')
         data=Chat(language='zh_ja',messages=['你好','你好呀','你好','你好你好','你觉得今天怎么样？'])
         req=SimpleNamespace(headers={'x-deepseek-key':'test'})
