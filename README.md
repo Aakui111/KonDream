@@ -1,10 +1,14 @@
-# KonDream · Live2D AI 桌宠
+# KonDream · Windows Live2D AI 桌宠
 
-在 Windows 桌面上和白上吹雪、大神澪聊天。你可以用中文提问，阅读中文回复，同时听角色用日语说出来。切换角色时，界面主题、Live2D 模型和语音一起切换。每个角色都会记住上次穿的服装。
+**用中文和白上吹雪、大神澪聊天，听她们用日语回应。**
+
+聊天气泡里显示中文回复，日语配音由本机实时合成。想再听一遍，点一下气泡就能重播。
+
+从吹雪切换到澪，桌面上的角色、声音和界面配色也会一起变换。两位角色会分别记住你选的服装，下次见面时依然穿着那一套。
 
 **源码版本 `v1.1.0`**　·　[下载便携版](https://github.com/xeefish/KonDream/releases)　·　[反馈问题](https://github.com/xeefish/KonDream/issues)　·　[作者 B 站](https://b23.tv/o4zgRpy)　·　QQ 交流群 `1140969441`
 
-> 对话由你选择的 DeepSeek 或 Gemini 处理，需要联网并自备 API Key。日语语音由本机 Irodori-TTS 合成。便携版的功能以对应发布页为准。
+> **对话与配音**　DeepSeek 或 Gemini 联网生成回复，需自备 API Key。Irodori-TTS 在本地合成语音，支持 NVIDIA 显卡或 CPU 推理。
 
 ## 界面预览
 
