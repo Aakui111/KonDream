@@ -90,6 +90,35 @@ class ReplyTests(unittest.IsolatedAsyncioTestCase):
         self.assertTrue(memory_store.delete_memory(entry['id']))
         self.assertNotIn(draft.text,memory_store.memory_prompt_block())
 
+    async def test_ui_reply_language(self):
+        req = SimpleNamespace(headers={"x-deepseek-key": "test", "x-gemini-key": "test"})
+        for model, response in [("deepseek-flash", result), ("gemini-3.5-flash-lite", gemini_result)]:
+            for character in ("fubuki", "mio"):
+                for language, raw, expected in [
+                    ("en_ja", '{"en":"Hello!","ja":"こんにちは！"}', "Hello!"),
+                    ("ja", '{"ja":"こんにちは！"}', "こんにちは！"),
+                ]:
+                    data = Chat(language=language, model=model, character=character,
+                                messages=["你好", "下午好", "再打个招呼"])
+                    with patch.object(httpx.AsyncClient, "post", return_value=response(raw)) as api:
+                        self.assertEqual(await send(data, req), {"reply": expected, "speech": "こんにちは！"})
+                        self.assertEqual(api.call_count, 1)
+                        body = api.call_args.kwargs["json"]
+                        prompt = (body["messages"][0]["content"] if "messages" in body
+                                  else body["systemInstruction"]["parts"][0]["text"])
+                        self.assertNotIn("用简体中文", prompt)
+                        self.assertIn('"en"' if language == "en_ja" else "仅用日语", prompt)
+
+    async def test_english_voice_fallback_preserves_display_text(self):
+        req = SimpleNamespace(headers={"x-deepseek-key": "test", "x-gemini-key": "test"})
+        for model, response in [("deepseek-flash", result), ("gemini-3.5-flash-lite", gemini_result)]:
+            data = Chat(language="en_ja", model=model, messages=["你好"])
+            with patch.object(httpx.AsyncClient, "post", side_effect=[
+                response('{"en":"Hello!"}'), response("こんにちは！")
+            ]) as api:
+                self.assertEqual(await send(data, req), {"reply":"Hello!", "speech":"こんにちは！"})
+                self.assertEqual(api.call_count, 2)
+
     async def test_recover_missing_japanese(self):
         req = SimpleNamespace(headers={"x-deepseek-key":"test"})
         data = Chat(language="zh_ja", messages=["也许吧", "我挺好奇的。", "哦对了"])

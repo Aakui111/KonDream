@@ -2,7 +2,7 @@
 
 [简体中文](README.md) · **English** · [日本語](README.ja.md)
 
-Chat with **Shirakami Fubuki** and **Ookami Mio** in Chinese and hear them respond in Japanese. Click a reply to replay it. Each character has a room, a voice and a wardrobe of her own. The app remembers which outfit you picked for each one.
+Chat with **Shirakami Fubuki** and **Ookami Mio** in English, Japanese or Chinese and hear them respond in Japanese. Click a reply to replay it. Each character has a room, a voice and a wardrobe of her own. The app remembers which outfit you picked for each one.
 
 [Download for Windows](https://github.com/xeefish/KonDream/releases) · [More screenshots](README.md#实机预览) · [Report an issue](https://github.com/xeefish/KonDream/issues)
 
@@ -16,7 +16,7 @@ The language selector is available on the main branch. The v1.1.1 download preda
 
 Open **设置** (Settings), select **English** under **界面语言** (Language), then click **Save**. The change applies to Voice Studio too. Press Esc to discard the preview. The app remembers your choice on restart.
 
-The interface supports Simplified Chinese, English and Japanese. Chat replies remain in Chinese, and speech remains in Japanese. Switching languages leaves your conversations and memories intact.
+The interface supports Simplified Chinese, English and Japanese. New cloud replies follow your saved interface language. Speech remains in Japanese. Switching languages leaves your conversations and memories intact.
 
 ## Get started
 

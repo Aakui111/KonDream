@@ -197,7 +197,7 @@ window.KonDreamMessages = {
   "语音生成未完成。": ["Audio incomplete.", "音声生成が完了しませんでした。"],
   "可点击气泡重试。": ["Click the bubble to retry.", "吹き出しをクリックして再試行。"],
   "密钥格式不正确。": ["Invalid key format.", "キーの形式が正しくありません。"],
-  "未收到有效日语台词，本轮仅显示中文。": ["No Japanese line available. Showing Chinese only.", "日本語のセリフがないため中国語のみ表示します。"],
+  "未收到有效日语台词，本轮仅显示文字。": ["No Japanese line available. Showing text only.", "日本語のセリフがないためテキストのみ表示します。"],
   "文件不能超过 5 MB。": ["File exceeds 5 MB.", "5 MB を超えています。"],
   "手动输入": ["Manual input", "手入力"],
   "释放后下次朗读会重新加载，聊天记录保留。": ["Reloads on next playback. History is kept.", "次回の再生時に再読み込みします。履歴は残ります。"],

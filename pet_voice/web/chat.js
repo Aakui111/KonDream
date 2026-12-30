@@ -960,7 +960,7 @@ async function send(){
     let messages=[...historyText.slice(-6),text];
     while(messages.length>1&&new TextEncoder().encode(JSON.stringify(messages)).length>4000)messages.splice(0,2);
     const keyHeader=provider==='gemini'?'X-Gemini-Key':'X-DeepSeek-Key';
-    const {reply,speech}=await post('/chat/send',{messages,language:'zh_ja',model:el('choice').value,character:activeCharId()},
+    const {reply,speech}=await post('/chat/send',{messages,language:({en:'en_ja',ja:'ja'})[document.documentElement.lang]||'zh_ja',model:el('choice').value,character:activeCharId()},
       key?{[keyHeader]:key}:{});
     historyText=[...messages,reply].slice(-6);
     transcript.push({role:'user',text},{role:'pet',text:reply,...(speech?{speech}:{})});
@@ -991,7 +991,7 @@ async function send(){
     }else{
       if(voice && playback===voice){
         stop();
-        notice('未收到有效日语台词，本轮仅显示中文。');
+        notice('未收到有效日语台词，本轮仅显示文字。');
       }
       revealReply();
       if(!playback)window.avatarView?.react(reply);
