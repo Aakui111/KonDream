@@ -95,6 +95,7 @@ class ReplyTests(unittest.IsolatedAsyncioTestCase):
         for model, response in [("deepseek-flash", result), ("gemini-3.5-flash-lite", gemini_result)]:
             for character in ("fubuki", "mio"):
                 for language, raw, expected in [
+                    ("zh_ja", '{"zh":"你好！","ja":"こんにちは！"}', "你好！"),
                     ("en_ja", '{"en":"Hello!","ja":"こんにちは！"}', "Hello!"),
                     ("ja", '{"ja":"こんにちは！"}', "こんにちは！"),
                 ]:
@@ -106,8 +107,12 @@ class ReplyTests(unittest.IsolatedAsyncioTestCase):
                         body = api.call_args.kwargs["json"]
                         prompt = (body["messages"][0]["content"] if "messages" in body
                                   else body["systemInstruction"]["parts"][0]["text"])
-                        self.assertNotIn("用简体中文", prompt)
-                        self.assertIn('"en"' if language == "en_ja" else "仅用日语", prompt)
+                        markers = {"zh_ja": "量词和语气词", "en_ja": "subject–verb agreement", "ja": "助詞、活用"}
+                        for code, marker in markers.items():
+                            self.assertEqual(marker in prompt, language == code)
+                        if language != "zh_ja":
+                            self.assertNotIn("用简体中文", prompt)
+                            self.assertIn('"en"' if language == "en_ja" else "仅用日语", prompt)
 
     def test_short_and_mixed_replies(self):
         for parse, response in [(parse_reply, result), (parse_gemini_reply, gemini_result)]:
@@ -132,6 +137,27 @@ class ReplyTests(unittest.IsolatedAsyncioTestCase):
                 with self.assertRaises(HTTPException) as error:
                     parse(response(raw), True, language)
                 self.assertEqual(error.exception.status_code, 502)
+
+    def test_language_detection_for_short_replies_and_foreign_clauses(self):
+        for parse, response in [(parse_reply, result), (parse_gemini_reply, gemini_result)]:
+            for text in ("谢谢ミオ！", "ミオ今天吃饭了吗？"):
+                self.assertEqual(parse(response(text), True, "zh_ja")["reply"], text)
+            for text in ("元気？", "当然！", "任務完了！", "今日も一日お疲れさま！",
+                         "もう一回やってみよう！", "日本語能力試験、頑張ってね！"):
+                with self.subTest(provider=parse.__name__, text=text):
+                    self.assertEqual(parse(response(text), True, "ja"),
+                                     {"reply": text, "speech": text})
+            for text in ("Thanks, ミオ!", "Hello こんにちは!", "What about Fubuki?"):
+                self.assertEqual(parse(response(text), True, "en_ja")["reply"], text)
+            for language, text in [
+                ("zh_ja", '{"zh":"Hello!","ja":"こんにちは！"}'),
+                ("zh_ja", '{"zh":"今日は元気ですか？","ja":"今日は元気ですか？"}'),
+                ("ja", "こんにちは，我很高兴。"), ("ja", "おはよう！我爱你。"),
+                ("ja", "こんにちは我爱你"), ("en_ja", "Hola mundo!"),
+                ("en_ja", "I am happy. 我今天很开心。"),
+            ]:
+                with self.subTest(provider=parse.__name__, text=text), self.assertRaises(HTTPException):
+                    parse(response(text), True, language)
 
     async def test_wrong_reply_language_is_not_displayed_or_retried(self):
         req = SimpleNamespace(headers={"x-deepseek-key": "test", "x-gemini-key": "test"})
@@ -453,13 +479,13 @@ class ReplyTests(unittest.IsolatedAsyncioTestCase):
                 with patch.object(
                     httpx.AsyncClient,
                     "post",
-                    return_value=result('{"zh":"こんそらー！","ja":"こんそらー！"}'),
+                    return_value=result('{"zh":"大家好！","ja":"こんそらー！"}'),
                 ) as api:
                     res = await send(
                         Chat(character="sora", language="zh_ja", messages=["白上吹雪来找你了吗？"]),
                         SimpleNamespace(headers={"x-deepseek-key": "test"}),
                     )
-                    self.assertEqual(res["reply"], "こんそらー！")
+                    self.assertEqual(res["reply"], "大家好！")
                     sys_prompt = api.call_args.kwargs["json"]["messages"][0]["content"]
                     self.assertIn("时乃空", sys_prompt)
                     self.assertIn("[关于时乃空] 时乃空喜欢唱歌和布丁", sys_prompt)

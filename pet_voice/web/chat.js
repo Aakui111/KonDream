@@ -1163,7 +1163,14 @@ settingsForm.onsubmit=async e=>{
   try{
     const provider=currentProvider();
     if(el('key').value.trim()){
-      try{await persistKey(provider,true);}catch(err){error.textContent=err.message;error.hidden=false;return;}
+      try{
+        await persistKey(provider,true);
+      }catch(err){
+        error.textContent=err.name==='TimeoutError'?'保存密钥超时，请重试。':
+          err instanceof TypeError||err instanceof SyntaxError?'无法保存密钥，请检查本机服务后重试。':err.message;
+        error.hidden=false;
+        return;
+      }
     }
     syncProviderUI();
     const nextModel=el('choice').value;

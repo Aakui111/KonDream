@@ -33,7 +33,7 @@ The repository does not bundle model weights, Live2D models, the Python environm
 
 ```powershell
 # Install the offline language detector once
-.\.petservice\Scripts\python.exe -m pip install lingua-language-detector==2.1.1
+.\.petservice\Scripts\python.exe -m pip install lingua-language-detector==2.1.1 wordfreq==3.1.1
 
 .\.petservice\Scripts\python.exe -m pet_voice.server --chat --open
 ```
