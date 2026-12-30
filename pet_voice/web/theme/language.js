@@ -12,6 +12,9 @@
     const ja = language === 'ja';
     const t = k => messages[k]?.[ja ? 1 : 0] ?? k;
     const value = text.trim();
+    if (value.startsWith('发送失败：')) {
+      return (ja?'送信に失敗しました。':'Send failed. ') + t(value.slice('发送失败：'.length));
+    }
     if (value.includes(' · ') && /线程|无水印|含水印|种子/.test(value)) {
       return value.split(/ *· */).map(k=>t(k).replace(' 线程',ja?' スレッド':' threads')
         .replace('种子 ',ja?'シード ':'Seed ')).join(' · ');

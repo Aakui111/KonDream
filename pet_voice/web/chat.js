@@ -735,6 +735,10 @@ async function post(url,data,headers={},signal){
     throw Error('当前本机服务不支持此操作。请重启桌宠服务，保留本页后重试。');
   }
   const result=await res.json();
+  if(url==='/chat/send'&&res.status===422&&Array.isArray(result.detail)&&
+     result.detail.some(error=>error.loc?.[1]==='language')){
+    throw Error('当前本机服务不支持此操作。请重启桌宠服务，保留本页后重试。');
+  }
   if(!res.ok) throw Error(typeof result.detail==='string'?result.detail:'请求失败，请检查设置或缩短消息。');
   return result;
 }
