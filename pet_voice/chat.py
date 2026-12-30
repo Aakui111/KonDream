@@ -517,6 +517,13 @@ def _looks_like_title(words):
 
 
 def _foreign_latin_sentence(part: str) -> bool:
+    # Keep a title and subtitle in the same clause without swallowing a
+    # following comma-delimited sentence or changing the displayed text.
+    left, colon, right = part.replace("：", ":").partition(":")
+    if colon and _looks_like_title(_LATIN_WORDS.findall(left)) and _looks_like_title(
+        _LATIN_WORDS.findall(_CLAUSES.split(right)[0])
+    ):
+        part = left + " " + right
     for index, clause in enumerate(_CLAUSES.split(part)):
         words = _LATIN_WORDS.findall(clause)
         if not words:
@@ -524,7 +531,8 @@ def _foreign_latin_sentence(part: str) -> bool:
         if _HAN.search(clause) or _KANA.search(clause):
             if len(words) >= 3 and not _looks_like_title(words):
                 return True
-        elif index == 0 and _looks_like_title(words) and (_HAN.search(part) or _KANA.search(part)):
+        elif (index == 0 and _looks_like_title(words) and not _opening_greeting(clause)
+              and (_HAN.search(part) or _KANA.search(part))):
             # A leading title or form of address can be separated by a comma.
             continue
         elif len(words) > 1 or _frequencies("en").get(words[0].lower(), 0) >= 1e-5:
@@ -612,19 +620,23 @@ def _english_agreement(text: str) -> str:
             replacement = "is" if singular else "am" if subject == "i" else "are"
         elif verb in {"don't", "doesn't"}:
             replacement = "doesn't" if singular else "don't"
-        elif singular:
+        else:
             from lemminflect import getAllInflections, getAllLemmas
-            if "ADV" in getAllLemmas(verb):
+            analyses = getAllLemmas(verb)
+            lemmas = analyses.get("VERB", ())
+            # "saw" can mean the past of "see" or the present of "saw".
+            # Never choose a meaning just to make the subject agree.
+            if len(lemmas) != 1 or "ADV" in analyses or lemmas[0] == "be":
                 return match[0]
-            forms = getAllInflections(verb, upos="VERB")
-            candidates = forms.get("VBZ", ())
-            # A base verb can also be a valid past tense, e.g. "She read it".
-            if len(candidates) != 1 or verb in forms.get("VBD", ()) or verb == "be":
+            forms = getAllInflections(lemmas[0], upos="VERB")
+            source, target = ("VBP", "VBZ") if singular else ("VBZ", "VBP")
+            if verb not in forms.get(source, ()) or verb in forms.get("VBD", ()):
+                return match[0]
+            candidates = forms.get(target, ())
+            if len(candidates) != 1:
                 return match[0]
             replacement = candidates[0]
-        else:
-            replacement = {"has": "have", "does": "do", "goes": "go"}.get(verb, verb)
-        if replacement == verb or original.isupper():
+        if replacement == verb or not original.islower():
             return match[0]
         if "’" in original:
             replacement = replacement.replace("'", "’")
@@ -637,7 +649,7 @@ def _opening_greeting(text):
     # Allow a short interjection or a name before the greeting, not a later topic.
     parts = [part.strip().lower() for part in _CLAUSES.split(_QUOTATIONS.sub("", text))
              if part.strip()]
-    for part in parts[:2]:
+    for part in parts[:3]:
         if part.startswith(("good morning", "早上好", "早安", "おはよう")):
             return "morning"
         if part.startswith(("good night", "goodnight", "good evening", "晚安", "晚上好", "おやすみ", "こんばんは")):

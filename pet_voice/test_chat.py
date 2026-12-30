@@ -126,6 +126,8 @@ class ReplyTests(unittest.IsolatedAsyncioTestCase):
                 ("en_ja", "I am fine! 今日はいい天気だね。"),
                 ("en_ja", "I like it. Bonjour tout le monde!"),
                 ("zh_ja", "今天很开心，Good morning!"),
+                ("zh_ja", "Good Morning，今天过得怎么样？"),
+                ("zh_ja", "我喜欢 The Legend of Zelda: Breath of the Wild，How are you?"),
                 ("ja", "元気だよ、How are you?"),
                 ("ja", "今日は晴れです。Hello!"),
             ]:
@@ -137,6 +139,8 @@ class ReplyTests(unittest.IsolatedAsyncioTestCase):
                 ("zh_ja", "请问「おはよう」是什么意思？"),
                 ("zh_ja", "我喜欢《The Legend of Zelda》。"),
                 ("zh_ja", "我喜欢玩 Animal Crossing New Horizons。"),
+                ("zh_ja", "我喜欢玩 The Legend of Zelda: Breath of the Wild。"),
+                ("zh_ja", "我喜欢 The Legend of Zelda：Breath of the Wild。"),
                 ("ja", "『The Legend of Zelda』が好き！"),
                 ("en_ja", "What does “今日はいい天気ですね” mean?"),
             ]:
@@ -148,9 +152,17 @@ class ReplyTests(unittest.IsolatedAsyncioTestCase):
                 ("He like music.", "He likes music."),
                 ("She go to school every day.", "She goes to school every day."),
                 ("It fly away!", "It flies away!"),
+                ("They likes music.", "They like music."),
+                ("We plays games.", "We play games."),
+                ("You have a cat.", "You have a cat."),
                 ("He still likes you.", "He still likes you."),
                 ("It even works.", "It even works."),
                 ("She read it yesterday.", "She read it yesterday."),
+                ("She saw a fox.", "She saw a fox."),
+                ("He found a key.", "He found a key."),
+                ("She wound the clock.", "She wound the clock."),
+                ("He lay down.", "He lay down."),
+                ("She fell asleep.", "She fell asleep."),
                 ("She can sing.", "She can sing."),
                 ('He said “Hi! She go home.”', 'He said “Hi! She go home.”'),
             ]:
@@ -164,6 +176,7 @@ class ReplyTests(unittest.IsolatedAsyncioTestCase):
                 ("en_ja", '{"en":"Good morning!","ja":"おやすみなさい。"}', "Good morning!", ""),
                 ("en_ja", '{"en":"Hey, good morning!","ja":"おやすみなさい。"}', "Hey, good morning!", ""),
                 ("en_ja", '{"en":"Good morning!","ja":"うん、おやすみなさい。"}', "Good morning!", ""),
+                ("en_ja", '{"en":"Good morning!","ja":"やあ、ミオだよ、おやすみ！"}', "Good morning!", ""),
                 ("zh_ja", '{"zh":"晚安！","ja":"おはよう！"}', "晚安！", ""),
                 ("en_ja", '{"en":"Good morning!","ja":"おはよう！"}', "Good morning!", "おはよう！"),
             ]:
