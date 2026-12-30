@@ -1,0 +1,31 @@
+#settings.has-update { position: relative; }
+#settings.has-update::after {
+  content: "";
+  position: absolute;
+  top: 5px;
+  right: 6px;
+  width: 8px;
+  height: 8px;
+  border-radius: 50%;
+  background: #ee4857;
+  box-shadow: 0 0 0 2px white;
+}
+#updateStatus, #updateReleases {
+  font-size: 12px;
+  line-height: 1.55;
+  overflow-wrap: anywhere;
+  color: var(--ink-soft);
+}
+#updateBtn {
+  flex: none;
+  padding: 6px 13px;
+  border: 1px solid currentColor;
+  background: white;
+  color: var(--accent-strong, #1687bc);
+  border-radius: 16px;
+  font: inherit;
+  font-weight: 700;
+  cursor: pointer;
+}
+#updateBtn:hover:not(:disabled) { background: var(--surface-tint-lib, #effaff); }
+#updateBtn:disabled { opacity: .65; cursor: wait; }

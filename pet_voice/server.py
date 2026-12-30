@@ -30,6 +30,7 @@ from .bgm_store import (
     save_bgm_order, save_custom_bgm,
 )
 from .chat import router as chat_router
+from .updater import update_router
 from .engine import Voice as RustVoice
 from .engine_types import CPU_STEPS, DEFAULT_STEPS, ROOT, RUST_STEPS, STEPS, Interrupted
 from .socket_api import voice_socket
@@ -310,6 +311,7 @@ def make_app(factory=RustVoice, *, open_url=None, chat_only=False, factories=Non
 
     app = FastAPI(title="桌宠语音", lifespan=lifespan, docs_url=None, redoc_url=None)
     app.include_router(chat_router)
+    app.include_router(update_router())
     app.mount("/live2d", StaticFiles(directory=STATIC / "live2d"), name="live2d")
     app.mount("/theme", StaticFiles(directory=STATIC / "theme"), name="theme")
     app.add_middleware(TrustedHostMiddleware, allowed_hosts=["127.0.0.1", "localhost"])

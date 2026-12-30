@@ -1,0 +1,263 @@
+"""GitHub stable releases. Install beside the running copy, never over user files."""
+import asyncio
+import hashlib
+import json
+import logging
+import os
+import re
+import shutil
+import tempfile
+import urllib.request
+import zipfile
+from pathlib import Path
+from urllib.error import HTTPError
+
+from fastapi import APIRouter, HTTPException, Request
+
+ROOT = Path(__file__).resolve().parents[1]
+REPO = "xeefish/KonDream"
+API = f"https://api.github.com/repos/{REPO}/releases/latest"
+LOG = logging.getLogger(__name__)
+
+
+def version(tag):
+    match = re.fullmatch(r"v?(\d+)\.(\d+)\.(\d+)", tag)
+    if not match:
+        raise ValueError("无法识别版本号")
+    return tuple(map(int, match.groups()))
+
+
+def installed(root):
+    html = (root / "pet_voice/web/chat.html").read_text(encoding="utf8")
+    return re.search(r'id="appVersion"[^>]*>(v[0-9.]+)<', html)[1]
+
+
+def choose(release, current, portable):
+    tag = release["tag_name"]
+    if release.get("draft") or release.get("prerelease") or version(tag) <= version(current):
+        return []
+    files = {a["name"]: a for a in release["assets"]}
+    target = "v" + tag.lstrip("v")
+    patch = f"KonDream-Lite-patch-{current}-to-{target}.zip"
+    if portable and patch in files:
+        return [files[patch]]
+    for suffix in (target, "win64", target + "-win64"):
+        name = f"KonDream-Lite-{suffix}.zip"
+        if name in files:
+            return [files[name]]
+        parts = sorted(k for k in files if re.fullmatch(re.escape(name) + r"\.\d{3}", k))
+        if parts and all(k == f"{name}.{i:03}" for i, k in enumerate(parts, 1)):
+            return [files[k] for k in parts]
+    if portable:
+        for k in files:
+            m = re.fullmatch(r"KonDream-Lite-patch-(v\d+\.\d+\.\d+)\+-to-" + re.escape(target) + r"\.zip", k)
+            if m and version(m[1]) <= version(current):
+                return [files[k]]
+    raise ValueError("没有适配当前版本的安装包，请查看发布页")
+
+
+def fetch(url, timeout):
+    req = urllib.request.Request(url, headers={"User-Agent": "KonDream-Updater", "Cache-Control": "no-cache"})
+    return urllib.request.urlopen(req, timeout=timeout)
+
+
+def download(parts, tag, dest, report):
+    total = sum(a["size"] for a in parts)
+    done = 0
+    with dest.open("xb") as out:
+        for asset in parts:
+            expected = asset.get("digest") or ""
+            if not re.fullmatch("sha256:[0-9a-f]{64}", expected):
+                raise ValueError("发布包缺少 SHA-256 校验信息")
+            url = f"https://github.com/{REPO}/releases/download/{tag}/{asset['name']}"
+            digest = hashlib.sha256()
+            remaining = asset["size"]
+            with fetch(url, 45) as response:
+                if not response.geturl().startswith("https://"):
+                    raise ValueError("下载地址不安全")
+                while block := response.read(1024 * 1024):
+                    remaining -= len(block)
+                    if remaining < 0:
+                        raise ValueError("下载大小异常")
+                    digest.update(block)
+                    out.write(block)
+                    done += len(block)
+                    report(f"下载中 {done * 100 // total}%")
+            if remaining or "sha256:" + digest.hexdigest() != expected:
+                raise ValueError("下载不完整或校验失败")
+
+
+def safe_path(folder, name):
+    if not name or any(c in name for c in ("\\", ":", "\0")) or any(
+        not part or part in (".", "..") or part.endswith((" ", ".")) or Path(part).is_reserved()
+        for part in name.split("/")
+    ):
+        raise ValueError("更新包路径异常")
+    path = folder / name
+    if not path.resolve().is_relative_to(folder.resolve()):
+        raise ValueError("更新包路径越界")
+    return path
+
+
+def skip_cache(folder, names):
+    excluded = {"__pycache__", "KonDream.partial"}
+    if "compact.safetensors" in names:
+        excluded.add("model.safetensors")
+    for name in names:
+        path = Path(folder) / name
+        if path.is_symlink() or (hasattr(path, "is_junction") and path.is_junction()):
+            raise ValueError("安装目录含链接，请使用完整包")
+    return excluded
+
+
+def unpack(archive, stage, home, current, target, patch):
+    with zipfile.ZipFile(archive) as z:
+        required = sum(i.file_size for i in z.infolist())
+        if patch:
+            for folder, dirs, files in os.walk(home):
+                ignored = skip_cache(folder, dirs + files)
+                required += sum((Path(folder) / f).stat().st_size for f in files if f not in ignored)
+        if required > shutil.disk_usage(stage.parent).free:
+            raise ValueError("安装空间不足，请释放磁盘空间后重试")
+        if patch:
+            meta = json.loads(z.read("patch.json"))
+            if current not in meta.get("supported_from_versions", [meta["from_version"]]) or meta["to_version"] != target:
+                raise ValueError("补丁版本不匹配")
+            shutil.copytree(home, stage, ignore=skip_cache)
+            for rel in meta["deleted"]:
+                safe_path(stage, rel).unlink(missing_ok=True)
+            changes = {**meta["added"], **meta["modified"]}
+            entries = [(rel, "payload/" + rel) for rel in changes]
+        else:
+            prefix = next((x for x in ("", "KonDream-Lite/") if x + "KonDream.exe" in z.namelist()), None)
+            if prefix is None:
+                raise ValueError("无法识别便携包")
+            entries = [(i.filename[len(prefix):], i.filename) for i in z.infolist()
+                       if not i.is_dir() and i.filename.startswith(prefix)]
+        for rel, member in entries:
+            path = safe_path(stage, rel)
+            path.parent.mkdir(parents=True, exist_ok=True)
+            with z.open(member) as src, path.open("wb") as dst:
+                shutil.copyfileobj(src, dst, 1024 * 1024)
+            if patch:
+                with path.open("rb") as src:
+                    if hashlib.file_digest(src, "sha256").hexdigest() != changes[rel]["sha256"]:
+                        raise ValueError("补丁文件校验失败")
+    if not all((stage / f).is_file() for f in ("KonDream.exe", "runtime/python.exe", "app/pet_voice/server.py")):
+        raise ValueError("安装包不完整")
+    if installed(stage / "app") != target:
+        raise ValueError("安装包版本不符")
+
+
+class Updates:
+    def __init__(self):
+        self.current = installed(ROOT)
+        launcher = Path(os.environ.get("KONDREAM_LAUNCHER", ""))
+        self.home = ROOT.parent if launcher.is_file() and launcher.resolve() == ROOT.parent / "KonDream.exe" and ROOT.name == "app" else None
+        self.state = {"status": "idle"}
+        self.task = None
+        self.folder = None
+
+    def destination(self, version_tag):
+        base = self.home.parent if self.home else Path.home() / "KonDream"
+        return base / ("KonDream-Lite-" + version_tag)
+
+    def check(self):
+        with fetch(API, 8) as response:
+            release = json.load(response)
+        tag = release["tag_name"]
+        if release.get("draft") or release.get("prerelease") or version(tag) <= version(self.current):
+            self.state = {"status": "current"}
+            return
+        latest = "v" + tag.lstrip("v")
+        dest = self.destination(latest)
+        if (dest / "KonDream.exe").is_file() and (dest / "app/pet_voice/web/chat.html").is_file():
+            if installed(dest / "app") == latest:
+                self.folder = dest
+                self.state = dict(status="installed", latest=latest, message=str(dest))
+                return
+        try:
+            self.parts = choose(release, self.current, self.home is not None)
+        except ValueError as exc:
+            self.state = dict(status="manual", latest=latest, message=str(exc))
+            return
+        self.tag = tag
+        self.state = dict(status="available", latest=latest,
+                          size=sum(a["size"] for a in self.parts),
+                          patch="-patch-" in self.parts[0]["name"])
+
+    def install(self):
+        target = self.state["latest"]
+        dest = self.destination(target)
+        base = dest.parent
+        base.mkdir(parents=True, exist_ok=True)
+        if dest.exists():
+            raise ValueError("目标目录已存在，未覆盖。请检查 " + str(dest))
+
+        def report(message):
+            self.state["message"] = message
+
+        with tempfile.TemporaryDirectory(prefix=".updating-", dir=base) as tmp:
+            archive, stage = Path(tmp) / "release.zip", Path(tmp) / "new"
+            download(self.parts, self.tag, archive, report)
+            report("正在安装并校验文件…")
+            unpack(archive, stage, self.home, self.current, target, self.state["patch"])
+            if dest.exists():
+                raise ValueError("目标目录已存在，未覆盖")
+            stage.rename(dest)
+        self.folder = dest
+        self.state.update(status="installed", message=str(dest))
+
+    async def run(self, action):
+        try:
+            await asyncio.to_thread(action)
+        except Exception as exc:
+            LOG.warning("Update failed: %r", exc)
+            msg = "请检查网络连接后重试"
+            if isinstance(exc, HTTPError):
+                msg = f"GitHub 暂不可用（{exc.code}），请稍后重试"
+            elif isinstance(exc, ValueError) and not isinstance(exc, json.JSONDecodeError):
+                msg = str(exc)
+            elif getattr(exc, "errno", None) == 28:
+                msg = "磁盘空间不足"
+            elif isinstance(exc, PermissionError):
+                msg = "无法写入安装目录"
+            self.state.update(status="error", message=msg)
+
+    def start(self, action):
+        if self.task and not self.task.done():
+            return
+        if action == "install":
+            if self.state["status"] != "available":
+                raise HTTPException(409)
+            self.state.update(status="installing", message="正在连接 GitHub…")
+            work = self.install
+        else:
+            self.state = {"status": "checking"}
+            work = self.check
+        self.task = asyncio.create_task(self.run(work))
+
+
+def update_router():
+    router = APIRouter()
+    updates = Updates()
+
+    @router.get("/v1/update")
+    async def status():
+        if updates.state["status"] == "idle":
+            updates.start("check")
+        return updates.state.copy()
+
+    @router.post("/v1/update/{action}")
+    async def update(action: str, request: Request):
+        if request.headers.get("origin") != "http://" + request.headers["host"] or request.headers.get("x-kondream-update") != "1":
+            raise HTTPException(403)
+        if action == "open" and updates.folder:
+            os.startfile(updates.folder)
+        elif action in ("check", "install"):
+            updates.start(action)
+        else:
+            raise HTTPException(400)
+        return updates.state.copy()
+
+    return router
