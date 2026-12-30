@@ -454,6 +454,10 @@ function cancelPendingNewChat(){
   }
   el('log')?.classList.remove('is-clearing');
 }
+function interactionText(line){
+  const lang=document.documentElement.lang;
+  return (lang==='ja'?line.ja:lang==='en'?line.en:null)||line.zh;
+}
 function pickLine(key,list){
   let idx=Math.floor(Math.random()*list.length);
   if(list.length>1&&idx===lastPick[key])idx=(idx+1)%list.length;
@@ -469,11 +473,11 @@ function playTransientSpeech(key,list,{think=false,fade=true,fromUserGesture=fal
         const token=newChatToken;
         setTimeout(()=>{
           if(token!==newChatToken||busy||pendingCharSwitch)return;
-          const row=add(line.zh,false,line.ja);
+          const row=add(interactionText(line),false,line.ja);
           if(enterClass)row.classList.add(enterClass);
         },160);
       }else{
-        const row=add(line.zh,false,line.ja);
+        const row=add(interactionText(line),false,line.ja);
         if(enterClass)row.classList.add(enterClass);
       }
     }
@@ -482,7 +486,7 @@ function playTransientSpeech(key,list,{think=false,fade=true,fromUserGesture=fal
   let row=null, bubble=null;
   const ensureRow=()=>{
     if(!row){
-      row=add(line.zh,false,line.ja);
+      row=add(interactionText(line),false,line.ja);
       if(enterClass)row.classList.add(enterClass);
       bubble=row.firstElementChild;
       if(fade) transientTimers.set(row,null);
@@ -516,7 +520,7 @@ function playTransientSpeech(key,list,{think=false,fade=true,fromUserGesture=fal
     queueAutoplayRetry(line,fade?row:null,{bubble});
   };
   if(line.pose)p.pose=line.pose;
-  speak(line.ja,p,line.zh);
+  speak(line.ja,p,interactionText(line));
 }
 window.addEventListener('outfit-changed',()=>playTransientSpeech('outfit',activeTheme()?.outfitChangeLines||[],{think:false,fade:true,fromUserGesture:true,revealOnStart:true}));
 window.addEventListener('avatar-touched',e=>{
@@ -578,7 +582,7 @@ function queueAutoplayRetry(line,row,{bubble=null}={}){
       targetBubble.ariaDescription='正在生成日语语音，点击可取消';
     }
     cancelFade(row);
-    speak(line.ja,p,line.zh);
+    speak(line.ja,p,interactionText(line));
   };
   document.addEventListener('pointerdown',retry,true);
   document.addEventListener('keydown',retry,true);
@@ -604,7 +608,7 @@ function tryAutoGreet(){
       firstBubble.ariaDescription='正在生成日语语音，点击可取消';
     }
     p.onAutoplayBlocked=()=>queueAutoplayRetry(line,null,{fade:false,bubble:firstBubble});
-    speak(line.ja,p,line.zh);
+    speak(line.ja,p,interactionText(line));
   }
 }
 let bootMinElapsed=false, bootEngineDone=false, bootSafetyTimer=null;
@@ -631,7 +635,7 @@ async function revealUI(ready){
     pendingAutoGreet={charId,isWelcomeBack:true,row:null};
   }else{
     let firstRow=el('log').querySelector('article.pet');
-    if(!firstRow&&g)firstRow=add(g.zh,false,g.ja);
+    if(!firstRow&&g)firstRow=add(interactionText(g),false,g.ja);
     pendingAutoGreet={charId,isWelcomeBack:false,row:firstRow};
   }
   if(ready)tryAutoGreet();
@@ -910,7 +914,7 @@ function reset(isNewChat=false){
     el('log').replaceChildren();
     if(bootedUI){
       const theme=activeTheme()||defaultTheme();
-      if(theme?.greeting)add(theme.greeting.zh,false,theme.greeting.ja);
+      if(theme?.greeting)add(interactionText(theme.greeting),false,theme.greeting.ja);
     }
     return;
   }
