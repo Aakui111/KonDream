@@ -10,7 +10,7 @@
   background: #ee4857;
   box-shadow: 0 0 0 2px white;
 }
-#updateStatus, #updateReleases {
+#updateStatus {
   font-size: 12px;
   line-height: 1.55;
   overflow-wrap: anywhere;

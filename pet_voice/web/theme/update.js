@@ -3,7 +3,9 @@
   const button = document.getElementById('updateBtn');
   const status = document.getElementById('updateStatus');
   const settings = document.getElementById('settings');
-  const releases = document.getElementById('updateReleases');
+  const repo = document.querySelector('#repoLink a');
+  const projectUrl = repo.href;
+  const projectText = repo.textContent;
   let timer;
   let next = 'check';
   function show(result) {
@@ -14,7 +16,9 @@
     if (available || state === 'manual') settings.classList.add('has-update');
     if (installed || state === 'current') settings.classList.remove('has-update');
     settings.setAttribute('aria-label', settings.classList.contains('has-update') ? '设置，有新版本' : '设置');
-    releases.hidden = !['manual', 'error'].includes(state);
+    const manual = state === 'manual';
+    repo.href = manual ? projectUrl + '/releases/latest' : projectUrl;
+    repo.textContent = manual ? '最新发布页 ↗' : projectText;
     next = available ? 'install' : installed ? 'open' : 'check';
     button.disabled = busy;
     button.textContent = available ? '立即更新' : installed ? '打开目录' :
