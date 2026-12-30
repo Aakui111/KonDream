@@ -35,6 +35,7 @@ class RuntimePrefs:
     character: str = DEFAULT_CHARACTER
     engine: str = "rust"
     voice_steps: int = DEFAULT_STEPS
+    ui_language: str = "zh-CN"
     chat_model: str = "deepseek-flash"
     voice_volume: int = 100
     ui_volume: int = 55
@@ -147,6 +148,7 @@ def sanitize_prefs(raw: dict[str, Any], base: RuntimePrefs | None = None) -> Run
         character=character,
         engine=engine,
         voice_steps=voice_steps,
+        ui_language=raw.get("ui_language") if raw.get("ui_language") in ("zh-CN", "en", "ja") else fb.ui_language,
         chat_model=chat_model,
         voice_volume=voice_volume,
         ui_volume=ui_volume,

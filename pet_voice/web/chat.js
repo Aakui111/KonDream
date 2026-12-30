@@ -215,6 +215,7 @@ function syncDisplaySettingsUI(){
 }
 function captureSettingsSnapshot(){
   settingsSnapshot={
+    language:el("uiLanguage").value,
     choice:el('choice').value,
     inference:el('inference').value,
     voiceSteps:el('voiceSteps').value,
@@ -228,6 +229,7 @@ function captureSettingsSnapshot(){
 function restoreSettingsSnapshot(){
   if(!settingsSnapshot)return;
   const s=settingsSnapshot;
+  window.KonDreamLanguage.apply(s.language);
   el('choice').value=s.choice;
   el('inference').value=s.inference;
   voiceOptions.syncSteps?.(s.voiceSteps);
@@ -1149,6 +1151,7 @@ dialog.querySelector('form').onsubmit=async e=>{
       method:'PUT',
       headers:{'Content-Type':'application/json'},
       body:JSON.stringify({
+        ui_language:el("uiLanguage").value,
         chat_model:nextModel,
         engine:nextEngine,
         voice_steps:nextSteps,
@@ -1159,6 +1162,7 @@ dialog.querySelector('form').onsubmit=async e=>{
       }),
     });
   }catch{}
+  window.KonDreamLanguage.save();
   settingsCommitted=true;
   dialog.dataset.sound='tap_big';dialog.close();notice('');showSaveToast('保存成功');el('message').focus();
   if(activeEngine&&nextEngine!==activeEngine){
@@ -1434,6 +1438,7 @@ async function hydratePrefsFromServer(){
     if(!res.ok)return;
     const p=await res.json();
     if(!p||typeof p!=='object')return;
+    if(!dialog.open)window.KonDreamLanguage.apply(p.ui_language);
     if(p.character&&window.KonDreamTheme&&!pendingCharSwitch&&p.character!==window.KonDreamTheme.getId()){
       window.KonDreamTheme.set(p.character);
     }

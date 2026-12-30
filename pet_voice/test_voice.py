@@ -795,6 +795,7 @@ class AccelerationTests(unittest.IsolatedAsyncioTestCase):
             "character": "mio",
             "engine": "cpu",
             "voice_steps": 40,
+            "ui_language": "ja",
             "chat_model": "gemini-3.5-flash-lite",
             "voice_volume": 125,
             "ui_volume": 30,

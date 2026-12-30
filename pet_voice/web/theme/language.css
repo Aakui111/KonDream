@@ -1,0 +1,15 @@
+html:lang(en) .binder-tab { padding-inline: 3px; font-size: 13px; letter-spacing: 0; }
+html:lang(en) .game-name { font-size: 17px; letter-spacing: 0; }
+html:lang(en) .char-name { font-size: 14px; }
+html:lang(en) .option-row select { width: 62%; }
+html:not(:lang(zh)) .option-row { gap: 8px; }
+html:not(:lang(zh)) .dlg-foot button { padding-inline: 14px; }
+html:not(:lang(zh)) #outfit { width: 145px; }
+html:lang(en) .set-card .option-row { font-size: 13px; }
+html:lang(en) .set-card.set-inline { flex-wrap: wrap; }
+@media(max-width: 680px){
+  html:lang(en) .binder-tab { font-size: 11px; padding-inline: 1px; }
+  html:not(:lang(zh)) .option-row select { width: 100%; }
+}
+
+@media(max-width: 900px){ html:lang(en) .binder-tab { font-size: 11px; } }

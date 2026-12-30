@@ -93,6 +93,7 @@ class PrefsUpdate(BaseModel):
     character: CharacterId | None = None
     engine: Literal["rust", "cpu"] | None = None
     voice_steps: int | None = None
+    ui_language: Literal["zh-CN", "en", "ja"] | None = None
     chat_model: Literal["deepseek-flash", "gemini-3.5-flash-lite"] | None = None
     voice_volume: int | None = Field(default=None, ge=0, le=150)
     ui_volume: int | None = Field(default=None, ge=0, le=100)
