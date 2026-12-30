@@ -78,6 +78,7 @@
     document.documentElement.lang = lang;
     if (picker) picker.value = lang;
     visit(document.documentElement);
+    window.dispatchEvent(new Event('kondream-language-change'));
   }
   const observer = new MutationObserver(records => {
     for (const r of records) {

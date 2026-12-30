@@ -76,6 +76,7 @@ window.KonDreamMessages = {
   "保存": ["Save", "保存"],
   "历史与记忆": ["History & memory", "履歴と記憶"],
   "导入记忆": ["Import memories", "記憶を取り込む"],
+  "记忆": ["Memory", "メモリー"],
   "记忆对象": ["Memory target", "記憶の対象"],
   "让吹雪了解我": ["About me", "私について"],
   "关于白上吹雪": ["About Fubuki", "フブキについて"],

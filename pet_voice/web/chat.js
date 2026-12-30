@@ -7,7 +7,7 @@ const activeImportCopy=target=>{
   const map=theme?.importCopy||{};
   return map[target]||map.character||map.fubuki||map.user||{};
 };
-let historyText=[], transcript=[], conversationId=newConversationId(), configured=false, providerConfig={deepseek:false,gemini:false}, providerEnv={deepseek:false,gemini:false}, providerSaved={deepseek:false,gemini:false}, busy=false, modelWarming=false, playback=null;
+let transcript=[], conversationId=newConversationId(), configured=false, providerConfig={deepseek:false,gemini:false}, providerEnv={deepseek:false,gemini:false}, providerSaved={deepseek:false,gemini:false}, busy=false, modelWarming=false, playback=null;
 function newConversationId(){
   const prefix=window.KonDreamTheme?.convPrefix?.(activeCharId())||'c_';
   return prefix+Date.now().toString(36)+'_'+Math.random().toString(36).slice(2,8);
@@ -36,7 +36,6 @@ function renderConversation(conv){
   stop();window.avatarView?.reset();
   conversationId=conv.id;
   transcript=Array.isArray(conv.messages)?conv.messages:[];
-  historyText=transcript.map(m=>m.text).slice(-6);
   el('log').replaceChildren();
   for(const m of transcript){
     add(m.text,m.role==='user',m.role==='pet'?(m.speech||false):false);
@@ -473,11 +472,11 @@ function playTransientSpeech(key,list,{think=false,fade=true,fromUserGesture=fal
         const token=newChatToken;
         setTimeout(()=>{
           if(token!==newChatToken||busy||pendingCharSwitch)return;
-          const row=add(interactionText(line),false,line.ja);
+          const row=add(line.zh,false,line.ja,line);
           if(enterClass)row.classList.add(enterClass);
         },160);
       }else{
-        const row=add(interactionText(line),false,line.ja);
+        const row=add(line.zh,false,line.ja,line);
         if(enterClass)row.classList.add(enterClass);
       }
     }
@@ -486,7 +485,7 @@ function playTransientSpeech(key,list,{think=false,fade=true,fromUserGesture=fal
   let row=null, bubble=null;
   const ensureRow=()=>{
     if(!row){
-      row=add(interactionText(line),false,line.ja);
+      row=add(line.zh,false,line.ja,line);
       if(enterClass)row.classList.add(enterClass);
       bubble=row.firstElementChild;
       if(fade) transientTimers.set(row,null);
@@ -635,7 +634,7 @@ async function revealUI(ready){
     pendingAutoGreet={charId,isWelcomeBack:true,row:null};
   }else{
     let firstRow=el('log').querySelector('article.pet');
-    if(!firstRow&&g)firstRow=add(interactionText(g),false,g.ja);
+    if(!firstRow&&g)firstRow=add(g.zh,false,g.ja,g);
     pendingAutoGreet={charId,isWelcomeBack:false,row:firstRow};
   }
   if(ready)tryAutoGreet();
@@ -749,7 +748,17 @@ function clearBubbleState(p){
   b.setAttribute('aria-pressed','false');
   b.ariaDescription='点击播放日语语音';
 }
-function add(text,user=false,read=false){
+const bubbleRenderers=new WeakMap();
+window.addEventListener('kondream-language-change',()=>{
+  for(const bubble of el('log').querySelectorAll('article.pet > div')){
+    bubbleRenderers.get(bubble)?.();
+  }
+});
+function messageText(message){
+  return message.role==='pet' && document.documentElement.lang==='ja' && message.speech
+    ? message.speech : message.text;
+}
+function add(text,user=false,read=false,line=null){
   const row=document.createElement('article'), bubble=document.createElement('div');
   row.className=user?'user':'pet'; bubble.textContent=text; row.append(bubble);
   if(read){
@@ -758,7 +767,15 @@ function add(text,user=false,read=false){
     bubble.setAttribute('aria-pressed','false');
     bubble.tabIndex=0;
     bubble.ariaDescription='点击播放日语语音';
-    bubble.setAttribute('aria-label',text+'（点击播放或停止日语语音）');
+    const renderBubble=()=>{
+      const lang=document.documentElement.lang;
+      const display=line?interactionText(line):messageText({role:'pet',text,speech:read});
+      if(bubble.textContent!==display)bubble.textContent=display;
+      const hint=lang==='ja'?'（クリックで再生・停止）':lang==='en'?' (Click to play or stop Japanese audio)':'（点击播放或停止日语语音）';
+      bubble.setAttribute('aria-label',display+hint);
+    };
+    bubbleRenderers.set(bubble,renderBubble);
+    renderBubble();
     const toggle=()=>{
       if(playback && playback.bubble===bubble){
         window.uiSfx?.play('tap');
@@ -774,7 +791,7 @@ function add(text,user=false,read=false){
       bubble.classList.add('is-loading');
       bubble.setAttribute('aria-pressed','true');
       bubble.ariaDescription='点击取消语音准备';
-      speak(read,p,text);
+      speak(read,p,bubble.textContent);
     };
     bubble.onclick=()=>{if(!window.getSelection()?.toString())toggle()};
     bubble.onkeydown=e=>{if(e.key==='Enter'||e.key===' '){e.preventDefault();toggle()}};
@@ -911,14 +928,14 @@ async function speak(text,p,reply){
 }
 function reset(isNewChat=false){
   stop();window.avatarView?.reset();
-  conversationId=newConversationId();transcript=[];historyText=[];
+  conversationId=newConversationId();transcript=[];
   el('message').value='';
   notice('');
   if(!isNewChat){
     el('log').replaceChildren();
     if(bootedUI){
       const theme=activeTheme()||defaultTheme();
-      if(theme?.greeting)add(interactionText(theme.greeting),false,theme.greeting.ja);
+      if(theme?.greeting)add(theme.greeting.zh,false,theme.greeting.ja,theme.greeting);
     }
     return;
   }
@@ -965,12 +982,11 @@ async function send(){
   voice.fromUserGesture=true;
   const sent=add(text,true);input.value='';const waiting=makeWaiting();
   try{
-    let messages=[...historyText.slice(-6),text];
+    let messages=[...transcript.slice(-6).map(messageText),text];
     while(messages.length>1&&new TextEncoder().encode(JSON.stringify(messages)).length>4000)messages.splice(0,2);
     const keyHeader=provider==='gemini'?'X-Gemini-Key':'X-DeepSeek-Key';
     const {reply,speech}=await post('/chat/send',{messages,language:({en:'en_ja',ja:'ja'})[document.documentElement.lang]||'zh_ja',model:el('choice').value,character:activeCharId()},
       key?{[keyHeader]:key}:{});
-    historyText=[...messages,reply].slice(-6);
     transcript.push({role:'user',text},{role:'pet',text:reply,...(speech?{speech}:{})});
     saveTranscript(keyHeader,key);
     let row=null;
@@ -1366,7 +1382,6 @@ el('characterApply')?.addEventListener('click',()=>{
       stop();
       conversationId=newConversationId();
       transcript=[];
-      historyText=[];
       el('log').replaceChildren();
       notice('');
       const switchId=nextTheme.id;
