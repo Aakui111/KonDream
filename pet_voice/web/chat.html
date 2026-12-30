@@ -2,6 +2,9 @@
 <meta name="viewport" content="width=device-width,initial-scale=1">
 <title>KonDream · 白上吹雪</title><link rel="icon" href="/theme/sukonbu_motif.png"><link rel="stylesheet" href="/chat.css">
 <link rel="stylesheet" href="/theme/options.css">
+<link rel="stylesheet" href="/theme/characters/base.css">
+<link rel="stylesheet" href="/theme/characters/mio/theme.css">
+<script defer src="/theme/characters/registry.js"></script>
 <script defer src="/steps.js"></script>
 <script defer src="/ui_sfx.js"></script>
 <script defer src="/bgm.js"></script>
@@ -14,18 +17,24 @@
 <script defer src="/live2d/live2dcubism4.min.js"></script>
 <script defer src="/live2d/avatar.js"></script></head>
 <body><main class="booting">
-<div id="bootScreen" role="status" aria-live="polite"><img class="boot-logo" src="/theme/holo_logo.png" alt="hololive Dreams"><img class="boot-charm" src="/theme/sukonbu_motif.png" alt=""><div class="boot-tag"><img src="/theme/star.png" alt=""><span>SHIRAKAMI FUBUKI · 1st Gen / GAMERS</span></div><span class="typing" aria-hidden="true"><i></i><i></i><i></i></span><span>正在加载中...</span></div>
+<div id="bootScreen" role="status" aria-live="polite"><img class="boot-logo" src="/theme/holo_logo.png" alt="hololive Dreams"><img id="bootCharm" class="boot-charm" src="/theme/sukonbu_motif.png" alt=""><div class="boot-tag"><img src="/theme/star.png" alt=""><span id="bootTagText">SHIRAKAMI FUBUKI · 1st Gen / GAMERS</span></div><span class="typing" aria-hidden="true"><i></i><i></i><i></i></span><span id="bootStatus">正在加载中...</span></div>
 <aside id="stage" aria-label="白上吹雪 Live2D">
   <div class="game-header">
-    <div class="game-emblem"><img src="/theme/corn_motif.png" alt=""></div>
+    <div class="game-emblem"><img id="emblemImg" src="/theme/corn_motif.png" alt=""></div>
     <div class="game-title">
-      <span class="game-sub">hololive 1期生 / GAMERS</span>
-      <span class="game-name">白上吹雪</span>
+      <span id="gameSub" class="game-sub">hololive 1期生 / GAMERS</span>
+      <span id="gameName" class="game-name">白上吹雪</span>
     </div>
   </div>
   <canvas id="avatar" aria-label="白上吹雪"></canvas>
+  <div id="charShowcase" class="char-showcase" role="button" tabindex="0" aria-label="互动角色展示" hidden>
+    <div class="char-showcase-card">
+      <img id="charShowcaseImg" src="/theme/characters/mio/mio_card.jpg" alt="大神澪">
+      <span id="charShowcaseBadge" class="char-showcase-badge">hololive GAMERS · 00014</span>
+    </div>
+  </div>
   <div id="stageMessage" role="status">正在加载白上吹雪…</div>
-  <button type="button" id="zoomBadge" class="zoom-badge" aria-live="polite" title="点击重置模型大小">100%</button>
+  <button type="button" id="zoomBadge" class="zoom-badge" aria-live="polite" aria-description="点击重置模型大小">100%</button>
   <div class="wardrobe">
     <span class="wardrobe-tag"><img class="wardrobe-icon" src="/theme/game/icon_dress.png" alt="" aria-hidden="true">服装</span>
     <select id="outfit" aria-label="切换服装" disabled><option>默认</option></select>
@@ -35,10 +44,10 @@
 <div class="chat">
   <div class="binder-shell">
     <nav class="binder-tabs" aria-label="功能页签">
-      <span class="binder-tab active" aria-current="page">对话</span>
-      <button type="button" id="clear" class="binder-tab">新对话</button>
-      <button type="button" id="musicBtn" class="binder-tab">音乐</button>
+      <button type="button" id="clear" class="binder-tab active" aria-current="page" aria-label="开启新对话"><span class="tab-label-default">对话</span><span class="tab-label-hover" aria-hidden="true">新对话</span></button>
       <button type="button" id="historyBtn" class="binder-tab">历史</button>
+      <button type="button" id="characterBtn" class="binder-tab">角色</button>
+      <button type="button" id="musicBtn" class="binder-tab">音乐</button>
       <button type="button" id="settings" class="binder-tab">设置</button>
     </nav>
     <div class="binder-body">
@@ -48,37 +57,37 @@
         <span class="binder-ring"></span>
         <span class="binder-ring"></span>
       </div>
-      <div class="binder-keychain" role="button" tabindex="0" aria-label="晃动吹雪挂饰" title="点击晃动挂饰">
+      <div class="binder-keychain" role="button" tabindex="0" aria-label="晃动吹雪挂饰">
         <img class="kc-ring" src="/theme/key_ring.png" alt="">
         <span class="kc-strap">
           <img class="kc-chain" src="/theme/key_chain.png" alt="">
-          <img class="kc-band" src="/theme/key_band.png" alt="">
-          <img class="kc-charm" src="/theme/sukonbu_motif.png" alt="">
+          <img id="kcBand" class="kc-band" src="/theme/key_band.png" alt="">
+          <img id="kcCharm" class="kc-charm" src="/theme/sukonbu_motif.png" alt="">
         </span>
       </div>
       <div class="binder-content">
         <header>
           <span class="binder-heading">Memory</span>
           <div class="bgm-mini" id="bgmMini" role="group" aria-label="背景音乐控制">
-            <span class="bgm-tag"><span class="bgm-name" id="bgmTrackLabel" title="当前背景音乐">BGM</span></span>
+            <span class="bgm-tag"><span class="bgm-name" id="bgmTrackLabel">BGM</span></span>
             <div class="bgm-controls">
-              <button type="button" id="bgmPrev" class="bgm-ctl" aria-label="上一首背景音乐" title="上一首">
+              <button type="button" id="bgmPrev" class="bgm-ctl" aria-label="上一首背景音乐">
                 <svg viewBox="0 0 16 16" aria-hidden="true"><path d="M3.5 3.5h1.8v9H3.5zm9.2.6v7.8a.6.6 0 0 1-.95.49L6.4 8.5a.6.6 0 0 1 0-.98l5.35-3.9a.6.6 0 0 1 .95.48z"/></svg>
               </button>
-              <button type="button" id="bgmToggle" class="bgm-ctl bgm-play" aria-pressed="false" aria-label="播放背景音乐" title="播放背景音乐">
+              <button type="button" id="bgmToggle" class="bgm-ctl bgm-play" aria-pressed="false" aria-label="播放背景音乐">
                 <svg class="ic-play" viewBox="0 0 16 16" aria-hidden="true"><path d="M5 3.4v9.2a.6.6 0 0 0 .93.5l7.2-4.6a.6.6 0 0 0 0-1l-7.2-4.6A.6.6 0 0 0 5 3.4z"/></svg>
                 <svg class="ic-pause" viewBox="0 0 16 16" aria-hidden="true"><path d="M4.2 3.2h2.6v9.6H4.2zm5 0h2.6v9.6H9.2z"/></svg>
               </button>
-              <button type="button" id="bgmNext" class="bgm-ctl" aria-label="下一首背景音乐" title="下一首">
+              <button type="button" id="bgmNext" class="bgm-ctl" aria-label="下一首背景音乐">
                 <svg viewBox="0 0 16 16" aria-hidden="true"><path d="M10.7 3.5h1.8v9h-1.8zM3.3 4.1v7.8a.6.6 0 0 0 .95.49L9.6 8.5a.6.6 0 0 0 0-.98L4.25 3.62a.6.6 0 0 0-.95.48z"/></svg>
               </button>
               <div class="bgm-vol-wrap">
-                <button type="button" id="bgmVolBtn" class="bgm-ctl bgm-vol" aria-haspopup="true" aria-expanded="false" aria-controls="bgmVolPop" aria-label="调整背景音乐音量" title="音量">
+                <button type="button" id="bgmVolBtn" class="bgm-ctl bgm-vol" aria-haspopup="true" aria-expanded="false" aria-controls="bgmVolPop" aria-label="调整背景音乐音量">
                   <svg class="ic-vol" viewBox="0 0 16 16" aria-hidden="true"><path d="M2.5 5.8h2.6l3.3-2.9a.5.5 0 0 1 .8.4v9.4a.5.5 0 0 1-.8.4L5.1 10.2H2.5a.7.7 0 0 1-.7-.7v-3a.7.7 0 0 1 .7-.7zm8.5.1a.6.6 0 0 1 .85 0 3.2 3.2 0 0 1 0 4.2.6.6 0 1 1-.88-.8 2 2 0 0 0 0-2.6.6.6 0 0 1 .03-.8zm1.9-1.9a.6.6 0 0 1 .85 0 5.8 5.8 0 0 1 0 8 .6.6 0 1 1-.88-.82 4.6 4.6 0 0 0 0-6.36.6.6 0 0 1 .03-.82z"/></svg>
                   <svg class="ic-mute" viewBox="0 0 16 16" aria-hidden="true"><path d="M2.5 5.8h2.6l3.3-2.9a.5.5 0 0 1 .8.4v9.4a.5.5 0 0 1-.8.4L5.1 10.2H2.5a.7.7 0 0 1-.7-.7v-3a.7.7 0 0 1 .7-.7zm8.6.2a.6.6 0 0 1 .85 0l1.1 1.15L14.15 6a.6.6 0 1 1 .85.85L13.85 8 15 9.15a.6.6 0 1 1-.85.85l-1.1-1.15L11.95 10a.6.6 0 1 1-.85-.85L12.2 8l-1.1-1.15a.6.6 0 0 1 0-.85z"/></svg>
                 </button>
                 <div id="bgmVolPop" class="bgm-vol-pop" role="dialog" aria-label="背景音乐音量" hidden>
-                  <button type="button" id="bgmMuteBtn" class="bgm-ctl bgm-vol" aria-label="静音或恢复背景音乐" title="静音 / 恢复">
+                  <button type="button" id="bgmMuteBtn" class="bgm-ctl bgm-vol" aria-label="静音或恢复背景音乐">
                     <svg class="ic-vol" viewBox="0 0 16 16" aria-hidden="true"><path d="M2.5 5.8h2.6l3.3-2.9a.5.5 0 0 1 .8.4v9.4a.5.5 0 0 1-.8.4L5.1 10.2H2.5a.7.7 0 0 1-.7-.7v-3a.7.7 0 0 1 .7-.7zm8.5.1a.6.6 0 0 1 .85 0 3.2 3.2 0 0 1 0 4.2.6.6 0 1 1-.88-.8 2 2 0 0 0 0-2.6.6.6 0 0 1 .03-.8z"/></svg>
                     <svg class="ic-mute" viewBox="0 0 16 16" aria-hidden="true"><path d="M2.5 5.8h2.6l3.3-2.9a.5.5 0 0 1 .8.4v9.4a.5.5 0 0 1-.8.4L5.1 10.2H2.5a.7.7 0 0 1-.7-.7v-3a.7.7 0 0 1 .7-.7zm8.6.2a.6.6 0 0 1 .85 0l1.1 1.15L14.15 6a.6.6 0 1 1 .85.85L13.85 8 15 9.15a.6.6 0 1 1-.85.85l-1.1-1.15L11.95 10a.6.6 0 1 1-.85-.85L12.2 8l-1.1-1.15a.6.6 0 0 1 0-.85z"/></svg>
                   </button>
@@ -116,8 +125,8 @@
       </div>
       <h3 class="option-title voice-title">本机朗读</h3>
       <div class="set-card">
-        <label class="option-row">推理引擎<select id="inference"><option value="rust">Rust（CUDA）· 合成快，低延迟</option><option value="cpu">CPU（INT8）· 不占显存，低性能占用</option></select></label>
-        <label class="option-row">采样步数<select id="voiceSteps"><option value="24" selected>24 步 · 均衡清晰，默认推荐</option><option value="40">40 步 · 细节更稳，耗时较长</option><option value="60">60 步 · 极致收敛，耗时最长</option></select></label>
+        <label class="option-row">推理引擎<select id="inference"><option value="rust">Rust（CUDA）</option><option value="cpu">CPU（INT8）</option></select></label>
+        <label class="option-row">采样步数<select id="voiceSteps"><option value="24" selected>24 步</option><option value="40">40 步</option><option value="60">60 步</option></select></label>
       </div>
       <h3 class="option-title sound-title">音量</h3>
       <div class="set-card">
@@ -132,7 +141,7 @@
       <h3 class="option-title tools-title">工具与监控</h3>
       <div class="set-card set-inline tools">
         <a href="/studio" target="_blank" rel="noopener">语音台 ↗</a>
-        <button type="button" id="openTui" class="tool-pill" title="在独立终端窗口打开语音监控 TUI">监控 TUI ↗</button>
+        <button type="button" id="openTui" class="tool-pill">监控 TUI ↗</button>
         <span id="tuiStatus" class="tool-status" role="status"></span>
       </div>
       <p class="set-note">切换引擎并点击完成后立即开始预热。发送时，当前消息和最近最多 6 轮上下文将提交给所选云端模型，可能产生 API 费用。朗读使用本机语音模型。</p>
@@ -158,7 +167,7 @@
           <li><strong>PixiJS / pixi-live2d-display / Live2D Cubism Core</strong> · Live2D 网页渲染</li>
           <li><strong>holodori-archive</strong> · 部分游戏素材与视觉参考 <a href="https://holodori-archive.fyi" target="_blank" rel="noopener noreferrer">访问 ↗</a></li>
         </ul>
-        <p class="about-note">角色「白上吹雪」及《hololive Dreams》相关素材版权归 COVER Corporation / hololive production 所有，本项目仅作非商业学习交流。</p>
+        <p id="aboutNote" class="about-note">角色「白上吹雪」及《hololive Dreams》相关素材版权归 COVER Corporation / hololive production 所有，本项目仅作非商业学习交流。</p>
       </div>
     </div>
     <div class="dlg-foot">
@@ -177,7 +186,7 @@
     <div class="set-card memory-import">
       <div class="import-target" role="tablist" aria-label="记忆对象">
         <button type="button" role="tab" id="importTargetUser" data-target="user" aria-selected="true" class="active">让吹雪了解我</button>
-        <button type="button" role="tab" id="importTargetFubuki" data-target="fubuki" aria-selected="false">关于白上吹雪</button>
+        <button type="button" role="tab" id="importTargetFubuki" data-target="character" aria-selected="false">关于白上吹雪</button>
       </div>
       <p class="import-note" id="importDesc">粘贴个人介绍或聊天记录，也可以选择文件。群聊请用「昵称：发言」或 QQ 时间戳格式。</p>
       <input type="file" id="memoryImportFile" accept=".json,.jsonl,.txt,.md,application/json,text/plain,text/markdown" hidden>
@@ -226,14 +235,14 @@
           <span id="musicNowBadge" class="bgm-src-tag is-builtin">游戏内</span>
         </div>
         <div class="music-transport" role="group" aria-label="播放控制">
-          <button type="button" id="musicPrev" class="bgm-ctl" aria-label="上一首" title="上一首">
+          <button type="button" id="musicPrev" class="bgm-ctl" aria-label="上一首">
             <svg viewBox="0 0 16 16" aria-hidden="true"><path d="M3.5 3.5h1.8v9H3.5zm9.2.6v7.8a.6.6 0 0 1-.95.49L6.4 8.5a.6.6 0 0 1 0-.98l5.35-3.9a.6.6 0 0 1 .95.48z"/></svg>
           </button>
-          <button type="button" id="musicPlayBtn" class="bgm-ctl bgm-play" aria-pressed="false" aria-label="播放背景音乐" title="播放">
+          <button type="button" id="musicPlayBtn" class="bgm-ctl bgm-play" aria-pressed="false" aria-label="播放背景音乐">
             <svg class="ic-play" viewBox="0 0 16 16" aria-hidden="true"><path d="M5 3.4v9.2a.6.6 0 0 0 .93.5l7.2-4.6a.6.6 0 0 0 0-1l-7.2-4.6A.6.6 0 0 0 5 3.4z"/></svg>
             <svg class="ic-pause" viewBox="0 0 16 16" aria-hidden="true"><path d="M4.2 3.2h2.6v9.6H4.2zm5 0h2.6v9.6H9.2z"/></svg>
           </button>
-          <button type="button" id="musicNext" class="bgm-ctl" aria-label="下一首" title="下一首">
+          <button type="button" id="musicNext" class="bgm-ctl" aria-label="下一首">
             <svg viewBox="0 0 16 16" aria-hidden="true"><path d="M10.7 3.5h1.8v9h-1.8zM3.3 4.1v7.8a.6.6 0 0 0 .95.49L9.6 8.5a.6.6 0 0 0 0-.98L4.25 3.62a.6.6 0 0 0-.95.48z"/></svg>
           </button>
         </div>
@@ -262,6 +271,20 @@
   </div>
   <div class="dlg-foot">
     <button type="button" id="musicClose" class="btn-primary">保存</button>
+  </div>
+</dialog>
+<dialog id="characterDialog" aria-labelledby="characterTitle">
+  <div class="dlg-wave">
+    <h2 id="characterTitle">角色选择</h2>
+    <button type="button" class="dlg-close" aria-label="关闭">×</button>
+  </div>
+  <div class="dlg-body">
+    <p class="char-hint">选择要切换的角色主题，点击「切换角色」后将同步更新全界面风格与台词。</p>
+    <div id="characterGrid" class="char-grid" role="radiogroup" aria-label="选择角色"></div>
+  </div>
+  <div class="dlg-foot">
+    <button type="button" id="characterCancel" class="btn-outline">取消</button>
+    <button type="button" id="characterApply" class="btn-primary">切换角色</button>
   </div>
 </dialog>
 <div id="saveToast" class="save-toast" role="status" aria-live="polite" hidden>保存成功</div>

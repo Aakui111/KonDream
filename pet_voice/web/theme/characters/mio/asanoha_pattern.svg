@@ -1,0 +1,18 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 120 69.28" width="120" height="69.28">
+  <g fill="none" stroke="#ffd8b5" stroke-opacity="0.22" stroke-width="1.15">
+    <!-- Classic Japanese Asanoha (hemp leaf) tile -->
+    <polygon points="60,0 120,34.64 60,69.28 0,34.64"/>
+    <line x1="60" y1="0" x2="60" y2="69.28"/>
+    <line x1="0" y1="34.64" x2="120" y2="34.64"/>
+    <line x1="30" y1="17.32" x2="90" y2="51.96"/>
+    <line x1="90" y1="17.32" x2="30" y2="51.96"/>
+    <line x1="60" y1="0" x2="30" y2="51.96"/>
+    <line x1="60" y1="0" x2="90" y2="51.96"/>
+    <line x1="60" y1="69.28" x2="30" y2="17.32"/>
+    <line x1="60" y1="69.28" x2="90" y2="17.32"/>
+    <line x1="0" y1="34.64" x2="60" y2="17.32"/>
+    <line x1="0" y1="34.64" x2="60" y2="51.96"/>
+    <line x1="120" y1="34.64" x2="60" y2="17.32"/>
+    <line x1="120" y1="34.64" x2="60" y2="51.96"/>
+  </g>
+</svg>

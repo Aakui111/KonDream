@@ -181,8 +181,10 @@ class TurnTests(unittest.IsolatedAsyncioTestCase):
         self.desk.worker.shutdown()
 
     async def test_unset_steps_use_backend_defaults(self):
-        for metadata, expected in (({}, 24), ({"cpu_mode": "int8", "default_steps": 12}, 12),
-                                   ({"default_steps": 24}, 24)):
+        from .engine_types import DEFAULT_STEPS
+
+        for metadata, expected in (({}, DEFAULT_STEPS), ({"cpu_mode": "int8", "default_steps": 12}, 12),
+                                   ({"default_steps": 40}, 40)):
             with self.subTest(metadata=metadata):
                 class Backend(Dummy):
                     info = metadata
@@ -195,8 +197,8 @@ class TurnTests(unittest.IsolatedAsyncioTestCase):
                     turn = desk.begin(Input(text="今日は。"))
                     self.assertEqual(turn.steps, expected)
                     desk.finish(turn)
-                    manual = desk.begin(Input(text="今日は。", steps=24))
-                    self.assertEqual(manual.steps, 24)
+                    manual = desk.begin(Input(text="今日は。", steps=40))
+                    self.assertEqual(manual.steps, 40)
                     desk.finish(manual)
                 finally:
                     desk.worker.shutdown(wait=True, cancel_futures=True)
@@ -279,6 +281,554 @@ class TurnTests(unittest.IsolatedAsyncioTestCase):
     async def test_timeout(self):
         with self.assertRaises(TimeoutError):
             await anext(Turn().pieces(timeout=.01))
+
+    async def test_switch_character_via_wake(self):
+        from fastapi.testclient import TestClient
+        from pet_voice.server import make_app
+
+        created = []
+
+        def factory(character="fubuki"):
+            created.append(character)
+            d = Dummy()
+            d.info = {**d.info, "character": character}
+            return d
+
+        app = make_app(
+            lambda: factory("fubuki"),
+            factories={"rust": factory, "cpu": factory},
+            initial="rust",
+        )
+        with TestClient(app, base_url="http://127.0.0.1") as client:
+            for _ in range(50):
+                h = client.get("/health").json()
+                if h["status"] == "ready":
+                    break
+                await asyncio.sleep(0.02)
+            self.assertEqual(h["character"], "fubuki")
+            res = client.post("/v1/wake?engine=rust&character=mio", json={})
+            self.assertEqual(res.status_code, 200)
+            body = res.json()
+            self.assertEqual(body["character"], "mio")
+            for _ in range(50):
+                h = client.get("/health").json()
+                if h["status"] == "ready":
+                    break
+                await asyncio.sleep(0.02)
+            self.assertEqual(h["character"], "mio")
+            self.assertEqual(h["runtime"].get("character"), "mio")
+        self.assertIn("mio", created)
+
+    async def test_wake_cpu_factory_signature_and_active_turn(self):
+        from fastapi.testclient import TestClient
+        from pet_voice.server import make_app
+
+        calls = []
+
+        def create_voice(cpu=False, character="fubuki"):
+            calls.append((cpu, character))
+            d = Dummy()
+            d.info = {**d.info, "character": character, "cpu": cpu}
+            return d
+
+        app = make_app(
+            lambda: create_voice(False, "fubuki"),
+            factories={"rust": create_voice, "cpu": lambda character="fubuki": create_voice(True, character)},
+            initial="rust",
+        )
+        with TestClient(app, base_url="http://127.0.0.1") as client:
+            for _ in range(50):
+                if client.get("/health").json()["status"] == "ready":
+                    break
+                await asyncio.sleep(0.02)
+
+            # Active turn blocks direct /v1/release with 409.
+            turn = app.state.desk.begin(Input(text="テストだよ。"))
+            self.assertEqual(client.post("/v1/release", json={}).status_code, 409)
+            self.assertIs(app.state.desk.active, turn)
+
+            # /v1/wake cleanly cancels the active turn and switches character without clobbering cpu.
+            res = client.post("/v1/wake?engine=rust&character=mio", json={})
+            self.assertEqual(res.status_code, 200)
+            self.assertEqual(res.json()["character"], "mio")
+            for _ in range(50):
+                h = client.get("/health").json()
+                if h["status"] == "ready":
+                    break
+                await asyncio.sleep(0.02)
+            self.assertEqual(h["character"], "mio")
+            self.assertEqual(h["runtime"]["cpu"], False)
+            self.assertIn((False, "mio"), calls)
+
+            catalog = client.get("/v1/characters")
+            self.assertEqual(catalog.status_code, 200)
+            ids = {item["id"] for item in catalog.json()["items"]}
+            self.assertTrue({"fubuki", "mio"}.issubset(ids))
+
+    def test_canonical_wav_and_compact_roundtrip(self):
+        from pathlib import Path
+        from tempfile import TemporaryDirectory
+        from desktop.compact_weights import convert
+        from .compact_model import cleanup_compact_safetensors, expand_compact_safetensors
+        from .engine_types import canonical_pcm16_wav
+
+        pcm = b"\x00\x00\x01\x00\xff\xff"
+        wav = canonical_pcm16_wav(pcm, 48000)
+        self.assertEqual(len(wav), 44 + len(pcm))
+        self.assertEqual(wav[44:], pcm)
+        with wave.open(io.BytesIO(wav), "rb") as stream:
+            self.assertEqual((stream.getframerate(), stream.getnchannels(), stream.getsampwidth()), (48000, 1, 2))
+            self.assertEqual(stream.readframes(stream.getnframes()), pcm)
+
+        # Build a tiny safetensors file containing an exact BF16-aligned F32 tensor and an I8 tail tensor.
+        with TemporaryDirectory() as tmp:
+            base = Path(tmp)
+            f32 = np.array([1.0, -2.5, 0.25, 3.0], dtype="<f4").tobytes()
+            i8 = np.array([1, 2, -3, 4], dtype="<i1").tobytes()
+            header = {
+                "weight": {"dtype": "F32", "shape": [4], "data_offsets": [0, len(f32)]},
+                "table": {"dtype": "I8", "shape": [4], "data_offsets": [len(f32), len(f32) + len(i8)]},
+            }
+            raw_hdr = json.dumps(header, separators=(",", ":")).encode("utf-8")
+            raw_hdr += b" " * (-len(raw_hdr) % 8)
+            orig_bytes = len(raw_hdr).to_bytes(8, "little") + raw_hdr + f32 + i8
+            orig_path = base / "model.safetensors"
+            orig_path.write_bytes(orig_bytes)
+
+            convert(orig_path, base / "compact.safetensors")
+            (base / "header.bin").write_bytes(len(raw_hdr).to_bytes(8, "little") + raw_hdr)
+            orig_path.unlink()
+
+            self.assertTrue(expand_compact_safetensors(orig_path))
+            self.assertEqual(orig_path.read_bytes(), orig_bytes)
+            cleanup_compact_safetensors(orig_path, session_exit=False)
+            self.assertTrue(orig_path.is_file())
+            cleanup_compact_safetensors(orig_path, session_exit=True)
+            self.assertFalse(orig_path.exists())
+            self.assertTrue((base / "compact.safetensors").is_file())
+
+
+class AccelerationTests(unittest.IsolatedAsyncioTestCase):
+    def test_prefs_store_fallback_merge_and_atomic_write(self):
+        from pathlib import Path
+        from tempfile import TemporaryDirectory
+        from unittest.mock import patch
+        from . import prefs_store
+
+        with TemporaryDirectory() as tmp:
+            store = Path(tmp) / "prefs.json"
+            with patch.object(prefs_store, "STORE_PATH", store):
+                # Missing file falls back to defaults.
+                prefs = prefs_store.load_prefs()
+                self.assertEqual((prefs.character, prefs.engine), ("fubuki", "rust"))
+
+                # Corrupt JSON falls back safely.
+                store.write_text("{bad json", encoding="utf-8")
+                prefs = prefs_store.load_prefs()
+                self.assertEqual((prefs.character, prefs.engine), ("fubuki", "rust"))
+
+                # Save merges valid fields and ignores invalid ones.
+                saved = prefs_store.save_prefs(character="mio", engine="cpu")
+                self.assertEqual((saved.character, saved.engine), ("mio", "cpu"))
+                loaded = prefs_store.load_prefs()
+                self.assertEqual((loaded.character, loaded.engine), ("mio", "cpu"))
+
+                merged = prefs_store.save_prefs(character="unknown", engine=None)
+                self.assertEqual((merged.character, merged.engine), ("mio", "cpu"))
+                self.assertFalse(list(Path(tmp).glob("*.tmp")))
+
+    def test_disk_voice_cache_hit_validation_invalidation_and_lru(self):
+        import os
+        import time
+        from pathlib import Path
+        from tempfile import TemporaryDirectory
+        from .voice_cache import DiskVoiceCache, VoiceCacheKey
+
+        wav, peak = encode_wave(np.ones(960) * 0.2, 48000)
+        clip = Clip(wav, 0.02, 48000, 3000, 12.5, {"sample": 10.0}, peak)
+
+        with TemporaryDirectory() as tmp:
+            cache = DiskVoiceCache(cache_dir=Path(tmp), max_entries=2)
+            k1 = VoiceCacheKey("rev1", "fubuki", "a", 100, 40, "neutral", None, "おはよう！")
+            k2 = VoiceCacheKey("rev1", "fubuki", "a", 100, 40, "neutral", None, "おかえり！")
+            k3 = VoiceCacheKey("rev1", "fubuki", "a", 100, 40, "neutral", None, "ありがとう！")
+
+            cache.put(k1, clip)
+            hit = cache.get(k1)
+            self.assertIsNotNone(hit)
+            self.assertEqual(hit.wav, wav)
+            self.assertEqual(hit.ms, 0.0)
+            self.assertEqual(hit.seed, 3000)
+
+            # Different model_mtime_ns invalidates cache lookup.
+            k1_new = VoiceCacheKey("rev1", "fubuki", "a", 200, 40, "neutral", None, "おはよう！")
+            self.assertIsNone(cache.get(k1_new))
+
+            # Corrupt/short WAV header is rejected.
+            bad_wav = Path(tmp) / f"{k1.digest()}.wav"
+            bad_wav.write_bytes(b"NOPE" + b"\x00" * 50)
+            self.assertIsNone(cache.get(k1))
+
+            # Restore k1, insert k2 and k3 with staggered mtimes; k1 oldest -> evicted.
+            cache.put(k1, clip)
+            now = time.time()
+            for idx, key in enumerate((k1,)):
+                for ext in (".wav", ".json"):
+                    os.utime(Path(tmp) / f"{key.digest()}{ext}", (now - 30, now - 30))
+            cache.put(k2, clip)
+            for ext in (".wav", ".json"):
+                os.utime(Path(tmp) / f"{k2.digest()}{ext}", (now - 20, now - 20))
+            cache.put(k3, clip)
+            self.assertIsNone(cache.get(k1))
+            self.assertIsNotNone(cache.get(k2))
+            self.assertIsNotNone(cache.get(k3))
+
+    def test_voice_pool_eviction_and_lru(self):
+        from .voice_pool import VoicePool
+
+        pool1 = VoicePool(max_resident=1)
+        self.assertEqual(pool1.put_warm(("rust", "fubuki"), "v_f"), [])
+        self.assertEqual(pool1.put_warm(("rust", "mio"), "v_m"), ["v_f"])
+        self.assertIsNone(pool1.get_warm(("rust", "fubuki")))
+        self.assertEqual(pool1.get_warm(("rust", "mio")), "v_m")
+
+        pool2 = VoicePool(max_resident=2)
+        self.assertEqual(pool2.put_warm(("rust", "fubuki"), "v_f"), [])
+        self.assertEqual(pool2.put_warm(("rust", "mio"), "v_m"), [])
+        # Touch fubuki so mio becomes LRU.
+        self.assertEqual(pool2.get_warm(("rust", "fubuki")), "v_f")
+        self.assertEqual(pool2.put_warm(("cpu", "fubuki"), "v_cf"), ["v_m"])
+        self.assertEqual(pool2.get_warm(("rust", "fubuki")), "v_f")
+        self.assertIsNone(pool2.get_warm(("rust", "mio")))
+
+    def test_create_engine_instance_dispatches_rust_voice(self):
+        from unittest.mock import patch
+        from . import worker
+
+        sentinel = object()
+        with patch.object(worker, "RustVoice", return_value=sentinel) as rust_cls:
+            result = worker.create_engine_instance(cpu=False, gpu_backup=False, character="mio")
+            self.assertIs(result, sentinel)
+            rust_cls.assert_called_once_with(character="mio")
+
+    async def test_wake_pool_warm_hit_and_max_resident_one_order(self):
+        from fastapi.testclient import TestClient
+        from .server import make_app
+
+        events = []
+
+        class TrackedDummy(Dummy):
+            def __init__(self, char):
+                super().__init__()
+                self.char = char
+                self.info = {"unit_test": True, "character": char}
+                events.append(("create", char))
+
+            def close(self):
+                events.append(("close", self.char))
+
+        # max_resident=1: old voice MUST close BEFORE new voice is created.
+        app1 = make_app(
+            lambda: TrackedDummy("fubuki"),
+            factories={"rust": TrackedDummy},
+            initial="rust",
+            max_resident=1,
+        )
+        with TestClient(app1, base_url="http://127.0.0.1") as client:
+            for _ in range(50):
+                if client.get("/health").json()["status"] == "ready":
+                    break
+                await asyncio.sleep(0.02)
+            res = client.post("/v1/wake?engine=rust&character=mio", json={})
+            self.assertEqual(res.status_code, 200)
+            for _ in range(50):
+                if client.get("/health").json()["status"] == "ready":
+                    break
+                await asyncio.sleep(0.02)
+        self.assertEqual(
+            events,
+            [("create", "fubuki"), ("close", "fubuki"), ("create", "mio"), ("close", "mio")],
+        )
+
+        # max_resident=2: switching back to fubuki is a warm hit (no second create).
+        events.clear()
+        app2 = make_app(
+            lambda: TrackedDummy("fubuki"),
+            factories={"rust": TrackedDummy},
+            initial="rust",
+            max_resident=2,
+        )
+        with TestClient(app2, base_url="http://127.0.0.1") as client:
+            for _ in range(50):
+                if client.get("/health").json()["status"] == "ready":
+                    break
+                await asyncio.sleep(0.02)
+            client.post("/v1/wake?engine=rust&character=mio", json={})
+            for _ in range(50):
+                if client.get("/health").json()["status"] == "ready":
+                    break
+                await asyncio.sleep(0.02)
+            res_back = client.post("/v1/wake?engine=rust&character=fubuki", json={})
+            self.assertEqual(res_back.status_code, 200)
+            self.assertEqual(res_back.json()["status"], "ready")
+            self.assertEqual(res_back.json()["character"], "fubuki")
+        self.assertEqual(events.count(("create", "fubuki")), 1)
+        self.assertEqual(events.count(("create", "mio")), 1)
+        self.assertEqual(len([e for e in events if e[0] == "close"]), 2)
+
+    async def test_prefetch_endpoint(self):
+        from unittest.mock import patch
+        from fastapi.testclient import TestClient
+        from . import server
+
+        app = server.make_app(Dummy, initial="rust")
+        with patch.object(server, "prefetch_character_assets", return_value=True) as mock_prefetch:
+            with TestClient(app, base_url="http://127.0.0.1") as client:
+                ok_res = client.post("/v1/prefetch?character=mio", json={})
+                self.assertEqual(ok_res.status_code, 200)
+                self.assertEqual(ok_res.json(), {"queued": True, "character": "mio"})
+                mock_prefetch.assert_called_once_with("mio")
+
+                bad_res = client.post("/v1/prefetch?character=not_real", json={})
+                self.assertEqual(bad_res.status_code, 422)
+
+    def test_soft_cancel_keeps_process_warm_within_grace(self):
+        import threading
+        import time
+        from unittest.mock import patch
+        from . import engine
+
+        voice = object.__new__(engine.Voice)
+        voice._reference = "ref.wav"
+        voice._base = "http://127.0.0.1:1"
+        voice._ensure_started = lambda: None
+        voice._log_tail = lambda: ""
+        voice._close_log = lambda: None
+
+        class AliveProc:
+            def poll(self):
+                return None
+
+        voice._process = AliveProc()
+        wav, _ = encode_wave(np.ones(960) * 0.2, 48000)
+        headers = {"X-TTS-Stats": json.dumps({"seed": 42, "total_ms": 150})}
+        stop_calls = []
+        voice._stop_process = lambda *, force=False: stop_calls.append(force)
+
+        def slow_urlopen(_path, _payload=None, *, timeout=5):
+            time.sleep(0.15)
+            return wav, headers
+
+        voice._urlopen = slow_urlopen
+        cancel = threading.Event()
+        timer = threading.Timer(0.03, cancel.set)
+        timer.start()
+        try:
+            with self.assertRaises(Interrupted):
+                voice.synthesize("おはよう！", steps=40, cancel=cancel)
+        finally:
+            timer.cancel()
+        self.assertEqual(stop_calls, [])
+
+        # Subsequent call still works without restart because process stayed alive.
+        clips = voice.synthesize("おはよう！", steps=40)
+        self.assertEqual(len(clips), 1)
+        self.assertEqual(clips[0].seed, 42)
+        self.assertEqual(stop_calls, [])
+
+    def test_soft_cancel_force_kills_after_grace_timeout(self):
+        import threading
+        import time
+        from unittest.mock import patch
+        from . import engine
+
+        voice = object.__new__(engine.Voice)
+        voice._reference = "ref.wav"
+        voice._base = "http://127.0.0.1:1"
+        voice._ensure_started = lambda: None
+        voice._log_tail = lambda: ""
+        voice._close_log = lambda: None
+
+        class AliveProc:
+            def poll(self):
+                return None
+
+        voice._process = AliveProc()
+        release = threading.Event()
+        stop_calls = []
+
+        def fake_stop(*, force=False):
+            stop_calls.append(force)
+            release.set()
+
+        voice._stop_process = fake_stop
+
+        def stuck_urlopen(_path, _payload=None, *, timeout=5):
+            release.wait(2.0)
+            raise OSError("closed")
+
+        voice._urlopen = stuck_urlopen
+        cancel = threading.Event()
+        cancel.set()
+        with patch.object(engine, "GRACEFUL_CANCEL_S", 0.1):
+            # Trigger cancel right after _post_synthesize_interruptible starts.
+            cancel.clear()
+            timer = threading.Timer(0.02, cancel.set)
+            timer.start()
+            try:
+                with self.assertRaises(Interrupted):
+                    voice.synthesize("おはよう！", steps=40, cancel=cancel)
+            finally:
+                timer.cancel()
+                release.set()
+        self.assertEqual(stop_calls, [True])
+
+    def test_cacheable_phrases_include_all_greeting_and_welcome_back_pieces(self):
+        from .characters import CHARACTERS
+
+        desk = Desktop(Dummy)
+        try:
+            for char_id, spec in CHARACTERS.items():
+                desk.character = char_id
+                cacheable = desk._cacheable_phrases()
+                lines = ([spec.greeting_ja] if spec.greeting_ja else []) + list(spec.welcome_back_ja)
+                self.assertTrue(lines, f"{char_id} should have greeting/welcome_back lines")
+                for line in lines:
+                    turn = Turn()
+                    turn.feed(line, True)
+                    for piece in turn.pending:
+                        self.assertIn(piece, cacheable, f"missing piece {piece!r} for {char_id}")
+        finally:
+            desk.worker.shutdown(wait=True, cancel_futures=True)
+
+    async def test_prewarm_resumes_after_initial_greeting_turn_finishes(self):
+        from pathlib import Path
+        from tempfile import TemporaryDirectory
+        from unittest.mock import patch
+        from .characters import CHARACTERS
+        from .turns import canonical_tts_pieces
+        from .voice_cache import DiskVoiceCache
+
+        with TemporaryDirectory() as tmp:
+            disk_cache = DiskVoiceCache(cache_dir=Path(tmp))
+            desk = Desktop(Dummy, disk_cache=disk_cache)
+            try:
+                with (
+                    patch.object(Desktop, "PREWARM_IDLE_DELAY_S", 0.01),
+                    patch.object(Desktop, "PREWARM_INTER_PIECE_DELAY_S", 0.0),
+                ):
+                    await desk.boot()
+                    first_task = desk._prewarm_task
+                    self.assertIsNotNone(first_task)
+
+                    # Simulate frontend tryAutoGreet() interrupting the initial prewarm.
+                    turn = desk.begin(Input(text="おはよう！"))
+                    self.assertTrue(first_task.cancelled() or first_task.cancelling())
+                    desk.finish(turn, result="done")
+
+                    resumed_task = desk._prewarm_task
+                    self.assertIsNotNone(resumed_task)
+                    self.assertIsNot(resumed_task, first_task)
+                    await resumed_task
+
+                spec = CHARACTERS["fubuki"]
+                expected_pieces = set()
+                for line in [spec.greeting_ja, *spec.welcome_back_ja]:
+                    expected_pieces.update(canonical_tts_pieces(line))
+                warm_cache = desk._warm_state[("rust", "fubuki")][0]
+                for piece in expected_pieces:
+                    self.assertIn(piece, desk.cache)
+                    self.assertIn(piece, warm_cache)
+                    key = desk._cache_key(piece, desk.cache_steps, "neutral", None)
+                    self.assertIsNotNone(disk_cache.get(key), f"missing disk cache for {piece!r}")
+
+                self.assertIn(("rust", "fubuki"), desk._prewarmed_done)
+                desk._start_prewarm()
+                self.assertIsNone(desk._prewarm_task)
+            finally:
+                desk._cancel_prewarm()
+                desk.worker.shutdown(wait=True, cancel_futures=True)
+
+    async def test_same_character_wake_cancels_prewarm_and_sets_event(self):
+        from pathlib import Path
+        from tempfile import TemporaryDirectory
+        from unittest.mock import patch
+        from fastapi.testclient import TestClient
+        from .server import make_app
+        from .voice_cache import DiskVoiceCache
+
+        with TemporaryDirectory() as tmp:
+            disk_cache = DiskVoiceCache(cache_dir=Path(tmp))
+            with (
+                patch.object(Desktop, "PREWARM_IDLE_DELAY_S", 30.0),
+                patch.object(Desktop, "PREWARM_INTER_PIECE_DELAY_S", 0.0),
+            ):
+                app = make_app(Dummy, initial="rust", disk_cache=disk_cache)
+                with TestClient(app, base_url="http://127.0.0.1") as client:
+                    for _ in range(50):
+                        if client.get("/health").json()["status"] == "ready":
+                            break
+                        await asyncio.sleep(0.02)
+                    desk = app.state.desk
+                    prewarm_task = desk._prewarm_task
+                    prewarm_cancel = desk._prewarm_cancel
+                    self.assertIsNotNone(prewarm_task)
+                    self.assertIsNotNone(prewarm_cancel)
+                    self.assertFalse(prewarm_cancel.is_set())
+
+                    res = client.post("/v1/wake?engine=rust&character=fubuki", json={})
+                    self.assertEqual(res.status_code, 200)
+                    self.assertEqual(res.json()["character"], "fubuki")
+                    self.assertTrue(prewarm_cancel.is_set())
+                    self.assertTrue(prewarm_task.cancelled() or prewarm_task.cancelling())
+                    self.assertIsNone(desk._prewarm_task)
+
+    async def test_prefs_roundtrip_and_restart_restores_all_settings(self):
+        from pathlib import Path
+        from tempfile import TemporaryDirectory
+        from unittest.mock import patch
+        from fastapi.testclient import TestClient
+        from . import prefs_store
+        from .server import make_app
+
+        payload = {
+            "character": "mio",
+            "engine": "cpu",
+            "voice_steps": 40,
+            "chat_model": "gemini-3.5-flash-lite",
+            "voice_volume": 125,
+            "ui_volume": 30,
+            "live2d_fps": 120,
+            "live2d_aa": False,
+            "avatar_zoom": 1.15,
+            "outfits": {"mio": "mio/models/00014_002/00014_002.model3.json"},
+            "bgm_mode": "shuffle",
+            "bgm_volume": 60,
+            "bgm_enabled": True,
+            "bgm_track": "builtin_house_night",
+        }
+        with TemporaryDirectory() as tmp:
+            store_path = Path(tmp) / "prefs.json"
+            with patch.object(prefs_store, "STORE_PATH", store_path):
+                app1 = make_app(Dummy, initial="rust", persist_prefs=True)
+                with TestClient(app1, base_url="http://127.0.0.1") as c1:
+                    put_res = c1.put("/v1/prefs", json=payload)
+                    self.assertEqual(put_res.status_code, 200)
+                    saved = put_res.json()
+                    for k, v in payload.items():
+                        self.assertEqual(saved[k], v, f"mismatch on {k}")
+
+                # Simulate full app restart with a fresh FastAPI instance.
+                app2 = make_app(Dummy, initial="cpu", initial_character="mio", persist_prefs=True)
+                with TestClient(app2, base_url="http://127.0.0.1") as c2:
+                    for _ in range(50):
+                        if c2.get("/health").json()["status"] == "ready":
+                            break
+                        await asyncio.sleep(0.02)
+                    got = c2.get("/v1/prefs").json()
+                    for k, v in payload.items():
+                        self.assertEqual(got[k], v, f"restart mismatch on {k}")
+                    self.assertEqual(app2.state.desk.default_steps, 40)
 
 
 if __name__ == "__main__":

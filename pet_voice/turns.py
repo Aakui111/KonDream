@@ -108,6 +108,16 @@ def merge_short_pieces(pieces, max_len=MAX_JOIN):
     return merged
 
 
+def canonical_tts_pieces(text: str) -> list[str]:
+    """Split and merge text identically to a final unseeded Turn."""
+    pieces, rest = split_text(text, final=True)
+    if rest.strip():
+        pieces.append(rest.strip())
+    if len(pieces) > 1:
+        pieces = merge_short_pieces(pieces)
+    return pieces
+
+
 def speech_rms(pcm, rate):
     """Compute RMS over active 10 ms frames to avoid silence skewing loudness."""
     import numpy as np

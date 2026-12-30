@@ -11,11 +11,13 @@
   const ZOOM_MAX = 1.8;
   const FPS_KEY = 'kondream.avatarFps';
   const AA_KEY = 'kondream.avatarAA';
+  const OUTFITS_KEY = 'kondream.avatarOutfits';
   const ALLOWED_FPS = new Set([0, 30, 50, 60, 120]);
   let userZoom = 1;
   let zoomHideTimer = null;
   let maxFps = 60;
   let antialiasEnabled = true;
+  let savedOutfits = {};
   let rebuilding = false;
   try {
     const saved = Number(localStorage.getItem(ZOOM_KEY));
@@ -24,8 +26,22 @@
     if (savedFps !== null && ALLOWED_FPS.has(Number(savedFps))) maxFps = Number(savedFps);
     const savedAA = localStorage.getItem(AA_KEY);
     if (savedAA === 'off') antialiasEnabled = false;
+    const rawOutfits = JSON.parse(localStorage.getItem(OUTFITS_KEY) || '{}');
+    if (rawOutfits && typeof rawOutfits === 'object' && !Array.isArray(rawOutfits)) savedOutfits = rawOutfits;
   } catch {}
-  let app, model, currentFile;
+  let avatarPrefsTimer = null;
+  function syncAvatarPrefs(patch, immediate = false) {
+    const send = () => fetch('/v1/prefs', {
+      method: 'PUT', keepalive: immediate,
+      headers: {'Content-Type': 'application/json'},
+      body: JSON.stringify(patch),
+    }).catch(() => {});
+    if (immediate) return send();
+    clearTimeout(avatarPrefsTimer);
+    avatarPrefsTimer = null;
+    avatarPrefsTimer = setTimeout(() => { avatarPrefsTimer = null; send(); }, 180);
+  }
+  let app, model, currentFile, currentChar = 'fubuki', loadToken = 0;
   let voice, timer, pose = 'Idle', holding = false;
   let looking = false, lookTargetX = 0, lookTargetY = 0, lookX = 0, lookY = 0;
   let downX = 0, downY = 0, downAt = 0, lastTapAt = 0;
@@ -64,11 +80,7 @@
   }
 
   // Hit zones mapped to model-local coordinates after pixel-level alpha hit testing.
-  function hitPart(cx, cy) {
-    if (!model || !model.width || !model.height) return null;
-    if (!isModelPixelHit(cx, cy)) return null;
-    const dx = Math.abs(cx - model.x) / model.width;
-    const my = (cy - model.y) / model.height;
+  function hitPartFubuki(dx, my) {
     if (dx <= 0.070 && my >= 0.035 && my < 0.105) return 'ahoge';
     if (dx >= 0.050 && dx <= 0.205 && my >= 0.045 && my < 0.165) return 'ears';
     if (dx <= 0.040 && my >= 0.180 && my < 0.220) return 'mouth';
@@ -83,12 +95,56 @@
     return dx >= 0.095 ? 'arms' : 'body';
   }
 
+  // Calibrated from all 4 Ookami Mio (00014) Live2D outfits (identical model bounds).
+  function hitPartMio(nx, dx, my) {
+    // Tall upright wolf ears (no ahoge)
+    if (dx <= 0.105 && my >= 0.015 && my < 0.088) return 'ears';
+    if (dx >= 0.055 && dx <= 0.115 && my >= 0.088 && my < 0.115) return 'ears';
+    // Asymmetric right-side hairpin / hair ornament (cross clip, camellia, star)
+    if (nx >= 0.045 && nx <= 0.105 && my >= 0.100 && my < 0.152) return 'hairpin';
+    // Mouth & face / head
+    if (dx <= 0.036 && my >= 0.180 && my < 0.210) return 'mouth';
+    if (dx <= 0.125 && my >= 0.085 && my < 0.215) return 'head';
+    // Fluffy black-and-white wolf tail peeking out on the lower-left
+    if (nx >= -0.285 && nx < -0.220 && my >= 0.395 && my < 0.545) return 'tail';
+    if (nx >= -0.245 && nx < -0.098 && my >= 0.495 && my < 0.568) return 'tail';
+    // Chest, midriff/navel, sleeves/arms, skirt/legs
+    if (dx <= 0.092 && my >= 0.240 && my < 0.340) return 'chest';
+    if (dx <= 0.065 && my >= 0.340 && my < 0.395) return 'navel';
+    if (dx >= 0.092 && dx <= 0.275 && my >= 0.265 && my < 0.505) return 'arms';
+    if (dx <= 0.165 && my >= 0.395 && my < 0.650) return 'lower';
+    if (dx <= 0.145 && my >= 0.215 && my < 0.485) return 'body';
+    if (my < 0.215) return dx >= 0.115 ? 'head' : 'ears';
+    if (my >= 0.395) return 'lower';
+    return dx >= 0.092 ? 'arms' : 'body';
+  }
+
+  const CHARACTER_RIGS = {
+    fubuki: { headYRatio: 0.185, hitPart: (_nx, dx, my) => hitPartFubuki(dx, my) },
+    mio: { headYRatio: 0.165, hitPart: hitPartMio },
+  };
+  const DEFAULT_RIG = { headYRatio: 0.18, hitPart: (_nx, dx, my) => hitPartFubuki(dx, my) };
+
+  function currentRig() {
+    return CHARACTER_RIGS[currentChar] || DEFAULT_RIG;
+  }
+
+  function hitPart(cx, cy) {
+    if (!model || !model.width || !model.height) return null;
+    if (!isModelPixelHit(cx, cy)) return null;
+    const nx = (cx - model.x) / model.width;
+    const dx = Math.abs(nx);
+    const my = (cy - model.y) / model.height;
+    return currentRig().hitPart(nx, dx, my);
+  }
+
   function updateLookTarget(e) {
     if (model && model.width && model.height) {
       const cr = canvas.getBoundingClientRect();
       if (!cr.width || !cr.height) return;
       const headX = model.x;
-      const headY = model.y + model.height * 0.185;
+      const headYRatio = currentRig().headYRatio;
+      const headY = model.y + model.height * headYRatio;
       const span = Math.max(model.width * 0.42, 220);
       const nx = (e.clientX - cr.left - headX) / span;
       const ny = (headY - (e.clientY - cr.top)) / span;
@@ -165,11 +221,12 @@
     clearTimeout(zoomHideTimer);
     zoomHideTimer = setTimeout(() => zoomBadge.classList.remove('is-visible'), 1600);
   }
-  function setZoom(next, showHint = true) {
+  function setZoom(next, showHint = true, persistRemote = true) {
     const clamped = Math.round(Math.max(ZOOM_MIN, Math.min(ZOOM_MAX, next)) * 100) / 100;
     userZoom = clamped;
     try { localStorage.setItem(ZOOM_KEY, String(clamped)); } catch {}
-    layout();
+    if (persistRemote) syncAvatarPrefs({ avatar_zoom: clamped }, false);
+    if (app) layout();
     if (showHint) showZoomBadge();
   }
   zoomBadge?.addEventListener('click', () => setZoom(1, true));
@@ -187,7 +244,7 @@
     ['motivate', /加油|坚持|我相信你|别放弃|你可以的|💪/u],
     ['doya', /当然啦|交给我|得意|厉害吧|没问题|哼哼|FBKing|吹神/],
     ['joy', /哈哈|太好了|好耶|强强好狐|开心|快乐|高兴|恭喜|好棒|太棒|兴奋|😄|😂|🎉/u],
-    ['smile', /谢谢|早安|晚安|你好|辛苦|辛苦狐|欢迎|早上好|见面|嘿嘿|KONKON|😊|[！!]/u],
+    ['smile', /谢谢|早安|晚安|你好|辛苦|辛苦狐|欢迎|早上好|见面|嘿嘿|KONKON|こんばんみぉーん|澪|😊|[！!]/u],
     ['question', /[？?]|好奇|为什么/],
     ['think', /让我想|考虑|思考|分析|也许/],
   ];
@@ -251,7 +308,7 @@
       app.destroy(false, {children: true, texture: true, baseTexture: true});
       const fresh = document.createElement('canvas');
       fresh.id = 'avatar';
-      fresh.setAttribute('aria-label', '白上吹雪');
+      fresh.setAttribute('aria-label', window.KonDreamTheme?.get?.(currentChar)?.name || 'Live2D');
       canvas.replaceWith(fresh);
       canvas = fresh;
       bindCanvasEvents(canvas);
@@ -270,6 +327,7 @@
     },
     setZoom,
     resetZoom: () => setZoom(1, true),
+    getBounds: () => model ? { x: model.x, y: model.y, width: model.width, height: model.height, char: currentChar, file: currentFile } : null,
     getDisplaySettings: () => ({ fps: maxFps, antialias: antialiasEnabled }),
     applyDisplaySettings({ fps, antialias } = {}) {
       const nextFps = ALLOWED_FPS.has(Number(fps)) ? Number(fps) : maxFps;
@@ -283,6 +341,18 @@
       if (nextAA !== antialiasEnabled) {
         antialiasEnabled = nextAA;
         rebuildRenderer().catch(console.warn);
+      }
+    },
+    applyPrefs({ fps, antialias, zoom, outfits } = {}) {
+      if (fps !== undefined || antialias !== undefined) {
+        this.applyDisplaySettings({ fps, antialias });
+      }
+      if (typeof zoom === 'number' && Number.isFinite(zoom) && zoom >= ZOOM_MIN && zoom <= ZOOM_MAX) {
+        setZoom(zoom, false, false);
+      }
+      if (outfits && typeof outfits === 'object' && !Array.isArray(outfits)) {
+        savedOutfits = { ...savedOutfits, ...outfits };
+        try { localStorage.setItem(OUTFITS_KEY, JSON.stringify(savedOutfits)); } catch {}
       }
     },
   };
@@ -339,16 +409,23 @@
     if (!response.ok) throw Error('无法加载 ' + file);
     return response.json();
   }
-  async function load(file) {
+  async function load(file, isCharSwitch = false) {
+    const token = ++loadToken;
+    const theme = window.KonDreamTheme?.get?.(currentChar);
+    const charName = theme?.name || '角色';
     outfit.disabled = true;
-    message.textContent = model ? '正在换装…' : '正在加载白上吹雪…';
+    message.textContent = (model && !isCharSwitch) ? '正在换装…' : `正在加载${charName}…`;
     try {
       const {Moc, Textures, Physics, Expressions} = (await json(file)).FileReferences;
+      if (token !== loadToken) return;
+      // Compute relative prefix back to live2d/ root so both legacy (models/...) and
+      // per-character (<char>/models/...) layouts resolve shared motions/.
+      const up = '../'.repeat(Math.max(1, file.split('/').length - 1));
       // The original menu contains commands and bundled speech. Only load gesture files here.
       const Motions = {};
       for (const name of Object.keys(expressions)) {
         const gesture = name === 'Idle' ? 'idle-01_lv03_lp' : name + '-01_lv03';
-        const entry = {File:`../../motions/live2d_mot_${gesture}.motion3.json`};
+        const entry = {File:`${up}motions/live2d_mot_${gesture}.motion3.json`};
         if (name === 'Idle') {
           entry.FadeInTime = 1.2;
           entry.FadeOutTime = 0.8;
@@ -361,6 +438,10 @@
         url:'/avatar/' + file, Version:3, FileReferences:{Moc, Textures, Physics, Motions, Expressions:faces},
         Groups:[{Target:'Parameter', Name:'EyeBlink', Ids:['ParamEyeLOpen','ParamEyeROpen']}],
       }, {autoInteract:false, autoUpdate:false});
+      if (token !== loadToken) {
+        next.destroy({texture: true, baseTexture: true});
+        return;
+      }
       for (const tex of next.textures || []) {
         if (tex?.baseTexture) {
           tex.baseTexture.mipmap = PIXI.MIPMAP_MODES.ON;
@@ -395,35 +476,90 @@
         }
         rig.coreModel.setParameterValueById('ParamMouthOpenY', mouthAtPlayback());
       });
-      const isSwap = Boolean(model);
+      const isSwap = Boolean(model) && !isCharSwitch;
       if (model) model.destroy({texture:true, baseTexture:true});
       model = next;
       currentFile = file;
+      pose = 'Idle';
       app.stage.addChild(model);
       layout();
       animate();
       message.textContent = '';
       if (isSwap) window.dispatchEvent(new CustomEvent('outfit-changed', {detail: outfit.selectedOptions[0]?.textContent || ''}));
     } catch (error) {
+      if (token !== loadToken) return;
       console.warn('Live2D', error);
-      if (currentFile) outfit.value = currentFile;
-      message.textContent = '模型加载失败，可切换服装重试。';
+      if (currentFile && !isCharSwitch) outfit.value = currentFile;
+      message.textContent = window.KonDreamTheme?.get?.(currentChar)?.live2dAvailable === false ? '' : '模型加载失败，可切换服装重试。';
     } finally {
-      outfit.disabled = false;
+      if (token === loadToken) outfit.disabled = false;
+    }
+  }
+  async function loadCharacter(charId) {
+    const target = charId || 'fubuki';
+    const token = ++loadToken;
+    currentChar = target;
+    pose = 'Idle';
+    holding = false;
+    voice = null;
+    clearTimeout(timer);
+    if (model) {
+      model.destroy({texture: true, baseTexture: true});
+      model = null;
+    }
+    currentFile = null;
+    outfit.disabled = true;
+    const theme = window.KonDreamTheme?.get?.(target);
+    if (theme && theme.live2dAvailable === false) {
+      message.textContent = '';
+      return;
+    }
+    message.textContent = `正在加载${theme?.name || '角色'}…`;
+    try {
+      const options = await json('服装配置索引.json?character=' + encodeURIComponent(target));
+      if (token !== loadToken) return;
+      if (!options.length) {
+        message.textContent = '未找到该角色的 Live2D 模型配置。';
+        return;
+      }
+      outfit.replaceChildren(...options.map(item => new Option(item.服装, item.模型配置)));
+      const savedPath = savedOutfits[target];
+      if (savedPath && options.some(item => item.模型配置 === savedPath)) {
+        outfit.value = savedPath;
+      }
+      outfit.onchange = () => {
+        savedOutfits[currentChar] = outfit.value;
+        try { localStorage.setItem(OUTFITS_KEY, JSON.stringify(savedOutfits)); } catch {}
+        syncAvatarPrefs({ outfits: { [currentChar]: outfit.value } }, true);
+        load(outfit.value, false);
+      };
+      window.dispatchEvent(new CustomEvent('avatar-outfits-ready'));
+      await load(outfit.value, true);
+    } catch (error) {
+      if (token !== loadToken) return;
+      console.warn('Live2D', error);
+      message.textContent = '模型加载失败，可切换角色重试。';
     }
   }
   async function start() {
+    // Resolve saved outfits before choosing the first model, even on a new port.
+    const prefs = await window.initialPetPrefs;
+    if (prefs) window.avatarView.applyPrefs({
+      fps: prefs.live2d_fps, antialias: prefs.live2d_aa,
+      zoom: prefs.avatar_zoom, outfits: prefs.outfits,
+    });
     app = createApp();
     const observer = new ResizeObserver(layout);
     observer.observe(stage);
     observer.observe(chat);
-    const options = await json('服装配置索引.json');
-    outfit.replaceChildren(...options.map(item => new Option(item.服装, item.模型配置)));
-    outfit.onchange = () => load(outfit.value);
-    await load(outfit.value);
+    window.addEventListener('kondream-character-change', e => {
+      const nextId = e.detail?.id || window.KonDreamTheme?.getId?.() || 'fubuki';
+      if (nextId !== currentChar) loadCharacter(nextId);
+    });
+    await loadCharacter(window.KonDreamTheme?.getId?.() || 'fubuki');
   }
   start().catch(error => {
     console.warn('Live2D', error);
-    message.textContent = '模型未能启动，请检查 WebGL 和模型目录。聊天与朗读仍可用。';
+    message.textContent = window.KonDreamTheme?.get?.()?.live2dAvailable === false ? '' : '模型未能启动，请检查 WebGL 和模型目录。聊天与朗读仍可用。';
   });
 })();

@@ -5,7 +5,7 @@ set "PYTHONUTF8=1"
 set "PYTHONPATH=%CD%"
 if not exist ".petservice\Scripts\python.exe" (
   echo Missing Rust service Python environment .petservice.
-  echo See PET_VOICE.md for the service environment setup.
+  echo See README.md for the service environment setup.
   pause
   exit /b 1
 )
@@ -15,4 +15,6 @@ if errorlevel 1 (
   pause
   exit /b 1
 )
+taskkill /F /IM irodori.exe >nul 2>nul
+ver >nul
 endlocal

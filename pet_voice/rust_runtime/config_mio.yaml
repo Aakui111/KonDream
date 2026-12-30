@@ -1,0 +1,12 @@
+model:
+  path: outputs/mio_rust_lora_3000_merged/Irodori-TTS-v5-Small
+  codec_path: models/DACVAE
+  device: cuda
+  dtype: bf16
+  decoder_math: fp16_acc32
+server:
+  host: 127.0.0.1
+inference:
+  num_steps: 24
+voices:
+  directory: pet_voice/rust_runtime/voices

@@ -35,10 +35,21 @@ def convert(src,dst):
             assert not f.read(1) and w.tell()==8+len(raw)+offset
         tmp.replace(dst)
 if __name__=='__main__':
+    import argparse
+    parser=argparse.ArgumentParser(description=__doc__)
+    parser.add_argument('--model',default='outputs/fubuki_rust_lora_3000_merged/Irodori-TTS-v5-Small/model.safetensors')
+    parser.add_argument('--out-dir',default=None)
+    args=parser.parse_args()
     root=Path(__file__).resolve().parents[1]
-    path=Path('outputs/fubuki_rust_lora_3000_merged/Irodori-TTS-v5-Small/model.safetensors')
-    output=(root/'dist/KonDream-Lite/app'/path).parent
-    convert(root/path,output/'compact.safetensors')
-    with (root/path).open('rb') as f:
+    model_path=Path(args.model)
+    src=model_path if model_path.is_absolute() else (root/model_path)
+    if args.out_dir:
+        output=Path(args.out_dir)
+    elif not model_path.is_absolute():
+        output=(root/'dist/KonDream-Lite/app'/model_path).parent
+    else:
+        output=src.parent
+    convert(src,output/'compact.safetensors')
+    with src.open('rb') as f:
         n=f.read(8)
         (output/'header.bin').write_bytes(n+f.read(int.from_bytes(n,'little')))

@@ -7,6 +7,8 @@ import re
 import time
 from pathlib import Path
 
+from .characters import CHARACTERS, infer_character_from_id
+
 STORE_PATH = Path.home() / ".kondream_history.json"
 _LEGACY_PATH = Path.home() / ".yinqi_pet_history.json"
 MAX_CONVERSATIONS = 50
@@ -56,7 +58,12 @@ def _make_title(messages: list[dict]) -> str:
     return "新对话"
 
 
-def list_conversations() -> list[dict]:
+def _infer_character(cid: str, conv: dict | None = None) -> str:
+    explicit = conv.get("character") if isinstance(conv, dict) else None
+    return infer_character_from_id(cid, explicit if isinstance(explicit, str) else None)
+
+
+def list_conversations(character: str | None = None) -> list[dict]:
     items = []
     for cid, conv in _read_all().items():
         if not isinstance(conv, dict):
@@ -64,8 +71,12 @@ def list_conversations() -> list[dict]:
         msgs = conv.get("messages")
         if not isinstance(msgs, list) or not msgs:
             continue
+        conv_char = _infer_character(cid, conv)
+        if character and conv_char != character:
+            continue
         items.append({
             "id": cid,
+            "character": conv_char,
             "title": str(conv.get("title") or _make_title(msgs)),
             "updated_at": float(conv.get("updated_at") or 0),
             "count": len(msgs),
@@ -85,13 +96,14 @@ def load_conversation(cid: str) -> dict | None:
         return None
     return {
         "id": cid,
+        "character": _infer_character(cid, conv),
         "title": str(conv.get("title") or _make_title(msgs)),
         "updated_at": float(conv.get("updated_at") or 0),
         "messages": msgs,
     }
 
 
-def save_conversation(cid: str, messages: list[dict], title: str | None = None) -> dict:
+def save_conversation(cid: str, messages: list[dict], title: str | None = None, character: str | None = None) -> dict:
     if not valid_id(cid):
         raise ValueError("Invalid conversation id")
     cleaned = []
@@ -112,21 +124,27 @@ def save_conversation(cid: str, messages: list[dict], title: str | None = None) 
         return {"id": cid, "title": "新对话", "updated_at": time.time(), "count": 0}
     data = _read_all()
     now = time.time()
+    conv_char = character if character in CHARACTERS else _infer_character(cid, data.get(cid))
     conv_title = (title or "").strip()[:32] or _make_title(cleaned)
     data[cid] = {
+        "character": conv_char,
         "title": conv_title,
         "updated_at": now,
         "messages": cleaned,
     }
-    if len(data) > MAX_CONVERSATIONS:
+    same_char = [
+        (k, v) for k, v in data.items()
+        if _infer_character(k, v) == conv_char
+    ]
+    if len(same_char) > MAX_CONVERSATIONS:
         oldest = sorted(
-            data.items(),
+            same_char,
             key=lambda kv: float(kv[1].get("updated_at") or 0) if isinstance(kv[1], dict) else 0,
         )
-        for old_id, _ in oldest[:len(data) - MAX_CONVERSATIONS]:
+        for old_id, _ in oldest[:len(same_char) - MAX_CONVERSATIONS]:
             del data[old_id]
     _write_all(data)
-    return {"id": cid, "title": conv_title, "updated_at": now, "count": len(cleaned)}
+    return {"id": cid, "character": conv_char, "title": conv_title, "updated_at": now, "count": len(cleaned)}
 
 
 def delete_conversation(cid: str) -> bool:

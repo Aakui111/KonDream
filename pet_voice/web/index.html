@@ -7,13 +7,16 @@
 <link rel="icon" href="/icon.svg" type="image/svg+xml">
 <link rel="stylesheet" href="/style.css">
 <link rel="stylesheet" href="/theme/options.css">
+<link rel="stylesheet" href="/theme/characters/base.css">
+<link rel="stylesheet" href="/theme/characters/mio/theme.css">
+<script defer src="/theme/characters/registry.js"></script>
 <script defer src="/steps.js"></script>
 <script defer src="/ui_sfx.js"></script>
 <script defer src="/app.js"></script>
 </head>
 <body>
 <header>
-  <div class="brand">KonDream <span>语音台</span></div>
+  <div class="brand">KonDream <span id="studioBrandSub">语音台</span></div>
   <div id="status" role="status"><i></i><span id="phase">正在连接</span><button hidden id="wake">加载模型</button></div>
 </header>
 <main>
@@ -32,7 +35,7 @@
     </fieldset>
     <div class="options">
       <label>推理引擎<select id="inference"><option value="rust">Rust（CUDA）</option><option value="cpu">CPU（INT8）</option></select></label>
-<label>采样步数<select id="steps"><option value="24" selected>24 步</option><option value="40">40 步</option><option value="60">60 步</option></select></label>
+<label>采样步数<select id="steps"><option value="24">24 步</option><option value="40" selected>40 步</option><option value="60">60 步</option></select></label>
       <label>随机种子<input id="seed" type="number" min="0" max="2147483000" step="1" placeholder="自动"></label>
     </div>
     <label class="check"><input type="checkbox" id="simulate">模拟 AI 分段输入，边生成边播放</label>
@@ -59,5 +62,5 @@
   </div>
 </main>
 <p role="alert" id="error"></p>
-<footer><span>Irodori v5 Small　/　LoRA 3000　/　003.pt</span><span id="device">首次加载需要一些时间</span></footer>
+<footer><span id="studioFooterInfo">Irodori v5 Small　/　LoRA 3000　/　003.pt</span><span id="device">首次加载需要一些时间</span></footer>
 </body></html>

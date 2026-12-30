@@ -49,7 +49,7 @@ def show_error(message: str) -> None:
 
 
 def pick_port() -> int:
-    for candidate in (18876, 0):
+    for candidate in (18876, 18877, 18878, 0):
         try:
             with socket.socket(socket.AF_INET, socket.SOCK_STREAM) as sock:
                 sock.bind(("127.0.0.1", candidate))
@@ -87,21 +87,41 @@ def start_backend(port: int):
     os.environ.pop("IRO_CUDA_TF32", None)
 
     import uvicorn
+    from pet_voice.prefs_store import load_prefs
     from pet_voice.server import make_app
-    from pet_voice.worker import VoiceWorker
+    from pet_voice.voice_cache import DiskVoiceCache
+    from pet_voice.voice_pool import configured_max_resident
+    from pet_voice.worker import create_engine_instance
 
+    prefs = load_prefs()
     threads = min(20, os.cpu_count() or 4)
 
-    def create_voice(cpu=False):
-        return VoiceWorker(cpu=cpu, threads=threads, eager=False, legacy=False, gpu_backup=False)
+    def create_voice(cpu=False, character="fubuki"):
+        return create_engine_instance(
+            cpu=cpu,
+            threads=threads,
+            eager=False,
+            legacy=False,
+            gpu_backup=False,
+            character=character,
+        )
 
-    factories = {"rust": create_voice, "cpu": lambda: create_voice(True)}
+    initial_engine = prefs.engine
+    initial_character = prefs.character
+    factories = {
+        "rust": lambda character="fubuki": create_voice(False, character),
+        "cpu": lambda character="fubuki": create_voice(True, character),
+    }
     app = make_app(
-        factories["rust"],
+        lambda: factories[initial_engine](character=initial_character),
         open_url=None,
         chat_only=True,
         factories=factories,
-        initial="rust",
+        initial=initial_engine,
+        initial_character=initial_character,
+        persist_prefs=True,
+        disk_cache=DiskVoiceCache(),
+        max_resident=configured_max_resident(),
     )
     config = uvicorn.Config(
         app,
@@ -165,6 +185,15 @@ def stop_backend(port: int, server, thread: threading.Thread) -> None:
 
 
 def cleanup_expanded_weights() -> None:
+    try:
+        from pet_voice.characters import CHARACTERS
+        from pet_voice.compact_model import cleanup_compact_safetensors
+
+        for spec in CHARACTERS.values():
+            cleanup_compact_safetensors(spec.voice_model, session_exit=True)
+        return
+    except Exception:
+        pass
     if not (WEIGHTS_DIR / "compact.safetensors").is_file():
         return
     for name in ("model.safetensors", "KonDream.partial"):
@@ -201,14 +230,20 @@ def main() -> int:
         storage_dir = USER_DIR / "WebView2"
         storage_dir.mkdir(parents=True, exist_ok=True)
         import webview
+        from pet_voice.prefs_store import load_prefs as _load_window_prefs
+
+        win_prefs = _load_window_prefs()
+        win_char = win_prefs.character
+        win_title = "KonDream · 大神澪" if win_char == "mio" else "KonDream · 白上吹雪"
+        win_bg = "#fff6ee" if win_char == "mio" else "#dff3ff"
 
         window = webview.create_window(
-            "KonDream · 白上吹雪",
+            win_title,
             f"http://127.0.0.1:{port}/",
             width=1180,
             height=820,
             min_size=(760, 540),
-            background_color="#dff3ff",
+            background_color=win_bg,
         )
 
         def run_smoke_ui() -> None:

@@ -7,6 +7,8 @@ import secrets
 import time
 from pathlib import Path
 
+from .characters import CHARACTERS, imported_character_owner, infer_character_from_id
+
 STORE_PATH = Path.home() / ".kondream_memory.json"
 _LEGACY_PATH = Path.home() / ".yinqi_pet_memory.json"
 MAX_MEMORIES = 40
@@ -59,7 +61,14 @@ def needs_summary(conv_id: str, total_messages: int, step: int = SUMMARY_EVERY_M
 
 
 def _is_imported(conv_id: str) -> bool:
-    return str(conv_id).startswith(("import_", "fubuki_"))
+    return str(conv_id).startswith("import_") or imported_character_owner(conv_id) is not None
+
+
+def _belongs_to_character(conv_id: str, character: str) -> bool:
+    cid = str(conv_id or "")
+    if cid.startswith("import_"):
+        return True
+    return infer_character_from_id(cid) == character
 
 
 def add_memory(conv_id: str, text: str, cursor: int) -> dict:
@@ -84,8 +93,10 @@ def add_memory(conv_id: str, text: str, cursor: int) -> dict:
     return entry
 
 
-def list_memories() -> list[dict]:
+def list_memories(character: str | None = None) -> list[dict]:
     items = [m for m in _read_store()["memories"] if isinstance(m, dict) and m.get("text")]
+    if character:
+        items = [m for m in items if _belongs_to_character(m.get("conv_id", ""), character)]
     items.sort(key=lambda m: float(m.get("created_at") or 0), reverse=True)
     return items
 
@@ -100,11 +111,12 @@ def delete_memory(memory_id: str) -> bool:
     return False
 
 
-def memory_prompt_block(limit: int = 8) -> str:
-    memories = list_memories()
+def memory_prompt_block(limit: int = 8, character: str = "fubuki") -> str:
+    memories = list_memories(character=character)
     items = memories[:limit]
-    # Keep the latest confirmed user profile and Fubuki lore across later summaries.
-    for prefix in ("import_", "fubuki_"):
+    # Keep the latest confirmed user profile and active character lore across later summaries.
+    char_prefix = f"{character}_"
+    for prefix in ("import_", char_prefix):
         pinned = next((m for m in memories if str(m.get("conv_id")).startswith(prefix)), None)
         if items and pinned and pinned not in items:
             replace_idx = next(
@@ -115,9 +127,13 @@ def memory_prompt_block(limit: int = 8) -> str:
                 items[replace_idx] = pinned
     if not items:
         return ""
+    def _tag(conv_id) -> str:
+        owner = imported_character_owner(conv_id)
+        if owner:
+            return f"[关于{CHARACTERS[owner].name}] "
+        return ""
     lines = "\n".join(
-        f"- {'[关于白上吹雪] ' if str(m.get('conv_id')).startswith('fubuki_') else ''}"
-        f"{str(m['text']).replace('<', '＜').replace('>', '＞')}"
+        f"- {_tag(m.get('conv_id'))}{str(m['text']).replace('<', '＜').replace('>', '＞')}"
         for m in reversed(items)
     )
     return (

@@ -1,0 +1,24 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64" width="64" height="64">
+  <defs>
+    <linearGradient id="crestGrad" x1="0" y1="0" x2="1" y2="1">
+      <stop offset="0%" stop-color="#f26b62"/>
+      <stop offset="100%" stop-color="#c9323c"/>
+    </linearGradient>
+    <linearGradient id="goldDot" x1="0" y1="0" x2="1" y2="1">
+      <stop offset="0%" stop-color="#ffe58a"/>
+      <stop offset="100%" stop-color="#eb9f2a"/>
+    </linearGradient>
+  </defs>
+  <!-- Subtle golden inner ring -->
+  <circle cx="32" cy="32" r="28" fill="none" stroke="#f4b83f" stroke-opacity="0.55" stroke-width="2" stroke-dasharray="4 3"/>
+  <!-- Coral-crimson wolf-crown crest inspired by Mio's room art -->
+  <path d="M13 38 L15 20 L23 26 L32 13 L41 26 L49 20 L51 38 Q46 47 32 50 Q18 47 13 38 Z" fill="url(#crestGrad)" stroke="#a3232c" stroke-width="1.4" stroke-linejoin="round"/>
+  <!-- Inner negative-space shrine diamond & ears -->
+  <path d="M23 36 L32 25 L41 36 L32 43 Z" fill="#fffaf3"/>
+  <circle cx="32" cy="34.5" r="4.2" fill="url(#goldDot)"/>
+  <!-- Tiny yellow cross accent on right ear -->
+  <g transform="translate(46 23) rotate(18)">
+    <rect x="-1.6" y="-5" width="3.2" height="10" rx="1.6" fill="#ffd952"/>
+    <rect x="-5" y="-1.6" width="10" height="3.2" rx="1.6" fill="#ffd952"/>
+  </g>
+</svg>

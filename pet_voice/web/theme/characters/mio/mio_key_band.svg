@@ -1,0 +1,74 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 116 480" width="116" height="480">
+  <defs>
+    <linearGradient id="claspGrad" x1="0" y1="0" x2="1" y2="1">
+      <stop offset="0%" stop-color="#8b698a"/>
+      <stop offset="48%" stop-color="#694d6c"/>
+      <stop offset="100%" stop-color="#4e3852"/>
+    </linearGradient>
+    <linearGradient id="bandFront" x1="0" y1="0" x2="1" y2="0">
+      <stop offset="0%" stop-color="#f57d72" stop-opacity="0.93"/>
+      <stop offset="42%" stop-color="#e35252" stop-opacity="0.92"/>
+      <stop offset="100%" stop-color="#c9363f" stop-opacity="0.95"/>
+    </linearGradient>
+    <linearGradient id="bandBack" x1="0" y1="0" x2="0" y2="1">
+      <stop offset="0%" stop-color="#a82a34" stop-opacity="0.82"/>
+      <stop offset="100%" stop-color="#d84f4e" stop-opacity="0.88"/>
+    </linearGradient>
+    <linearGradient id="bandGloss" x1="0" y1="0" x2="0.2" y2="1">
+      <stop offset="0%" stop-color="#ffffff" stop-opacity="0.46"/>
+      <stop offset="35%" stop-color="#ffffff" stop-opacity="0.12"/>
+      <stop offset="100%" stop-color="#ffe6c7" stop-opacity="0"/>
+    </linearGradient>
+    <radialGradient id="rivetGrad" cx="35%" cy="32%" r="65%">
+      <stop offset="0%" stop-color="#7c6c82"/>
+      <stop offset="55%" stop-color="#3f3344"/>
+      <stop offset="100%" stop-color="#251d28"/>
+    </radialGradient>
+    <linearGradient id="goldBell" x1="0" y1="0" x2="1" y2="1">
+      <stop offset="0%" stop-color="#ffe896"/>
+      <stop offset="55%" stop-color="#f5b83d"/>
+      <stop offset="100%" stop-color="#cf8622"/>
+    </linearGradient>
+  </defs>
+
+  <!-- Back strap fold -->
+  <path d="M29 102 C38 190 42 355 56 446 C62 472 86 472 91 444 C100 356 97 192 88 102 Z" fill="url(#bandBack)"/>
+  <path d="M35 104 C44 190 48 355 60 444" stroke="#ffffff" stroke-opacity="0.2" stroke-width="2" fill="none"/>
+
+  <!-- Top plum-charcoal clasp tab -->
+  <rect x="38" y="4" width="40" height="28" rx="6" fill="url(#claspGrad)" stroke="#b392ae" stroke-width="1.5" stroke-opacity="0.65"/>
+  <rect x="24" y="20" width="68" height="86" rx="9" fill="url(#claspGrad)" stroke="#c7a9c2" stroke-width="1.5" stroke-opacity="0.55"/>
+  <rect x="26" y="22" width="64" height="12" rx="6" fill="#ffffff" fill-opacity="0.16"/>
+  <!-- Gold seam under clasp -->
+  <rect x="24" y="102" width="68" height="5" rx="2.5" fill="#f5c96a" fill-opacity="0.88"/>
+  <!-- Rivet button -->
+  <circle cx="58" cy="60" r="14" fill="url(#rivetGrad)" stroke="#a38ba1" stroke-width="1.2"/>
+  <ellipse cx="53" cy="54" rx="4.5" ry="3" fill="#ffffff" fill-opacity="0.32" transform="rotate(-24 53 54)"/>
+
+  <!-- Front translucent coral-crimson rubber strap -->
+  <path d="M25 107 L91 107 C96 204 97 348 87 444 C84 468 32 468 29 444 C19 348 20 204 25 107 Z" fill="url(#bandFront)" stroke="#ffd6cf" stroke-width="1.8" stroke-opacity="0.72"/>
+  <!-- Soft gloss highlight -->
+  <path d="M28 110 L54 110 C50 206 49 342 48 446 C38 444 33 438 31 430 C23 344 23 206 28 110 Z" fill="url(#bandGloss)"/>
+  <!-- Bottom stitched edge -->
+  <path d="M35 436 Q58 450 81 436" fill="none" stroke="#ffe7bf" stroke-opacity="0.55" stroke-width="2" stroke-dasharray="4 4"/>
+
+  <!-- White cursive-style "Mio" lettering -->
+  <g transform="translate(58 232) rotate(90)">
+    <text x="0" y="15" text-anchor="middle" fill="#fffaf3" font-family="Georgia, 'Times New Roman', serif" font-style="italic" font-weight="700" font-size="60" letter-spacing="3" stroke="#9e2430" stroke-opacity="0.22" stroke-width="1.5" paint-order="stroke">Mio</text>
+  </g>
+
+  <!-- Yellow cross hairpin + mini gold bell charm motif -->
+  <g transform="translate(58 378)">
+    <!-- Mini bell -->
+    <circle cx="0" cy="4" r="22" fill="url(#goldBell)" stroke="#6e3c2c" stroke-width="3.2"/>
+    <path d="M-19 2 Q0 11 19 2" fill="none" stroke="#fff3c4" stroke-width="2.5" stroke-linecap="round"/>
+    <circle cx="-6" cy="-5" r="4" fill="#fffbe6" fill-opacity="0.7"/>
+    <circle cx="0" cy="14" r="4" fill="#6e3c2c"/>
+    <path d="M0 14 L0 23" stroke="#6e3c2c" stroke-width="3" stroke-linecap="round"/>
+    <!-- Small yellow cross hairpin accent -->
+    <g transform="translate(15 -14) rotate(22)">
+      <rect x="-3" y="-9" width="6" height="18" rx="3" fill="#ffd952" stroke="#6e3c2c" stroke-width="2.2"/>
+      <rect x="-9" y="-3" width="18" height="6" rx="3" fill="#ffd952" stroke="#6e3c2c" stroke-width="2.2"/>
+    </g>
+  </g>
+</svg>

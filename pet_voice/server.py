@@ -3,16 +3,20 @@
 import argparse
 import asyncio
 import base64
+import inspect
 import json
 import logging
 import os
+import re
 import secrets
 import subprocess
 import sys
+import threading
 import time
 from collections import deque
 from concurrent.futures import ThreadPoolExecutor
 from contextlib import asynccontextmanager
+from dataclasses import asdict
 from pathlib import Path
 from typing import Literal
 from urllib.parse import unquote
@@ -29,22 +33,29 @@ from .bgm_store import (
     get_custom_bgm, list_bgms, list_hidden_builtins, restore_builtin_bgms,
     save_bgm_order, save_custom_bgm,
 )
-from .chat import router as chat_router
-from .updater import update_router
-from .engine import Voice as RustVoice
+from .chat import close_clients as close_chat_clients, router as chat_router
+from .characters import (
+    ALL_OUTFITS, CHAR_ID_RE, CHARACTERS, DEFAULT_CANNED, DEFAULT_CHARACTER,
+    CharacterId, character_catalog, get_character, get_outfit_label,
+)
+from .compact_model import cleanup_compact_safetensors
+from .engine import Voice as RustVoice, prefetch_character_assets
 from .engine_types import CPU_STEPS, DEFAULT_STEPS, ROOT, RUST_STEPS, STEPS, Interrupted
+from .prefs_store import RuntimePrefs, load_prefs, merge_prefs, save_prefs
 from .socket_api import voice_socket
 from .turns import (
-    EMOTIONS, MAX_SEGMENTS, MAX_TURN, Turn, edge_silence, join_pause,
+    EMOTIONS, MAX_SEGMENTS, MAX_TURN, Turn, canonical_tts_pieces, edge_silence, join_pause,
     mouth_track, polish_pcm, speech_rms, validate_text, wrap_wav,
 )
+from .voice_cache import DiskVoiceCache, VoiceCacheKey
+from .voice_pool import VoicePool, configured_max_resident
+from .updater import update_router
 
 LOG = logging.getLogger("uvicorn.error")
 STATIC = Path(__file__).with_name("web")
 AVATAR = ROOT / "live2d"
-OUTFITS = {"00006_001": "默认", "00006_002": "浓香金桂",
-           "00006_003": "梦幻之露", "00006_004": "1UP运动风情"}
-CANNED = ("おはよう！", "おかえり！", "ありがとう！")
+OUTFITS = ALL_OUTFITS
+CANNED = DEFAULT_CANNED
 Emotion = Literal["neutral", "happy", "gentle", "playful", "surprised"]
 
 
@@ -77,13 +88,53 @@ class Input(Delta):
         return self
 
 
+class PrefsUpdate(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    character: CharacterId | None = None
+    engine: Literal["rust", "cpu"] | None = None
+    voice_steps: int | None = None
+    chat_model: Literal["deepseek-flash", "gemini-3.5-flash-lite"] | None = None
+    voice_volume: int | None = Field(default=None, ge=0, le=150)
+    ui_volume: int | None = Field(default=None, ge=0, le=100)
+    live2d_fps: Literal[0, 30, 50, 60, 120] | None = None
+    live2d_aa: bool | None = None
+    avatar_zoom: float | None = Field(default=None, ge=0.7, le=1.8)
+    outfits: dict[str, str] | None = None
+    bgm_mode: Literal["single", "list", "shuffle"] | None = None
+    bgm_volume: int | None = Field(default=None, ge=0, le=100)
+    bgm_enabled: bool | None = None
+    bgm_track: str | None = Field(default=None, max_length=256)
+
+    @field_validator("voice_steps")
+    @classmethod
+    def check_voice_steps(cls, value):
+        if value is not None and value not in STEPS:
+            raise ValueError(f"voice_steps must be one of {STEPS}")
+        return value
+
+
 class Desktop:
-    def __init__(self, factory):
+    PREWARM_IDLE_DELAY_S = 15.0
+    PREWARM_INTER_PIECE_DELAY_S = 1.5
+
+    def __init__(
+        self,
+        factory,
+        *,
+        disk_cache: DiskVoiceCache | None = None,
+        max_resident: int | None = None,
+        preferred_steps: int | None = None,
+    ):
         self.worker = ThreadPoolExecutor(max_workers=1, thread_name_prefix="voice")
         self.factory = factory
         self.engine = "rust"
+        self.character = "fubuki"
         self.switch_lock = asyncio.Lock()
+        self.disk_cache = disk_cache
+        self.pool = VoicePool(max_resident=max_resident)
+        self._warm_state: dict[tuple[str, str], tuple[dict, dict, int, int]] = {}
         self.cache = {}
+        self._preferred_steps = preferred_steps
         self.default_steps = DEFAULT_STEPS
         self.cache_steps = DEFAULT_STEPS
         self.active = None
@@ -95,7 +146,207 @@ class Desktop:
         self.recent = deque(maxlen=5)
         self.trim_handle = None
         self.release_task = None
+        self._prewarm_task: asyncio.Task | None = None
+        self._prewarm_cancel: threading.Event | None = None
+        self._prewarmed_done: set[tuple[str, str]] = set()
         self.voice = None
+
+    @staticmethod
+    def _close_voices(voices) -> None:
+        seen = set()
+        for voice in voices:
+            if voice is None or id(voice) in seen:
+                continue
+            seen.add(id(voice))
+            close = getattr(voice, "close", None)
+            if close:
+                try:
+                    close()
+                except Exception:
+                    LOG.exception("Error closing voice instance")
+
+    def _cacheable_phrases(self) -> set[str]:
+        spec = get_character(self.character)
+        sources = list(spec.canned_phrases)
+        if spec.greeting_ja:
+            sources.append(spec.greeting_ja)
+        sources.extend(spec.welcome_back_ja)
+        phrases: set[str] = set()
+        for text in sources:
+            if not text:
+                continue
+            phrases.add(text)
+            for piece in canonical_tts_pieces(text):
+                if piece:
+                    phrases.add(piece)
+        return phrases
+
+    def _cancel_prewarm(self) -> None:
+        cancel_ev = self._prewarm_cancel
+        self._prewarm_cancel = None
+        if cancel_ev is not None:
+            cancel_ev.set()
+        task = self._prewarm_task
+        self._prewarm_task = None
+        if task and not task.done():
+            task.cancel()
+
+    def _start_prewarm(self) -> None:
+        self._cancel_prewarm()
+        if self.disk_cache is None or self.phase != "ready":
+            return
+        if (self.engine, self.character) in self._prewarmed_done:
+            return
+        cancel_ev = threading.Event()
+        self._prewarm_cancel = cancel_ev
+        self._prewarm_task = asyncio.create_task(
+            self._prewarm_greetings(self.character, self.engine, cancel_ev)
+        )
+
+    def _synthesize_idle(
+        self,
+        piece: str,
+        steps: int,
+        char_id: str,
+        engine: str,
+        cancel_ev: threading.Event,
+    ):
+        if (
+            cancel_ev.is_set()
+            or self.phase != "ready"
+            or self.active is not None
+            or self.character != char_id
+            or self.engine != engine
+            or self.voice is None
+        ):
+            return None
+        try:
+            return self.voice.synthesize(piece, steps=steps, seed=3000, cancel=cancel_ev)[0]
+        except Interrupted:
+            return None
+
+    async def _prewarm_greetings(
+        self,
+        char_id: str,
+        engine: str,
+        cancel_ev: threading.Event,
+    ) -> None:
+        try:
+            await asyncio.sleep(self.PREWARM_IDLE_DELAY_S)
+            if (
+                cancel_ev.is_set()
+                or self.phase != "ready"
+                or self.active is not None
+                or self.character != char_id
+                or self.engine != engine
+                or self.voice is None
+                or self.disk_cache is None
+            ):
+                return
+            spec = get_character(char_id)
+            raw_lines: list[str] = []
+            if spec.greeting_ja:
+                raw_lines.append(spec.greeting_ja)
+            raw_lines.extend(spec.welcome_back_ja)
+            pieces: list[str] = []
+            seen: set[str] = set()
+            for line in raw_lines:
+                for piece in canonical_tts_pieces(line):
+                    if piece and piece not in seen:
+                        seen.add(piece)
+                        pieces.append(piece)
+            loop = asyncio.get_running_loop()
+            for piece in pieces:
+                if (
+                    cancel_ev.is_set()
+                    or self.phase != "ready"
+                    or self.active is not None
+                    or self.character != char_id
+                    or self.engine != engine
+                    or self.voice is None
+                ):
+                    return
+                if piece in self.cache:
+                    continue
+                key = self._cache_key(piece, self.cache_steps, "neutral", None)
+                if key is not None:
+                    hit = self.disk_cache.get(key)
+                    if hit is not None:
+                        self.cache[piece] = hit
+                        warm_entry = self._warm_state.get((engine, char_id))
+                        if warm_entry is not None:
+                            warm_entry[0][piece] = hit
+                        continue
+                clip = await loop.run_in_executor(
+                    self.worker,
+                    self._synthesize_idle,
+                    piece,
+                    self.cache_steps,
+                    char_id,
+                    engine,
+                    cancel_ev,
+                )
+                if clip is None:
+                    return
+                if (
+                    self.phase == "ready"
+                    and self.character == char_id
+                    and self.engine == engine
+                ):
+                    self.cache[piece] = clip
+                    warm_entry = self._warm_state.get((engine, char_id))
+                    if warm_entry is not None:
+                        warm_entry[0][piece] = clip
+                    if key is not None:
+                        self.disk_cache.put(key, clip)
+                if cancel_ev.is_set():
+                    return
+                if self.PREWARM_INTER_PIECE_DELAY_S > 0:
+                    await asyncio.sleep(self.PREWARM_INTER_PIECE_DELAY_S)
+                    if cancel_ev.is_set():
+                        return
+            if (
+                not cancel_ev.is_set()
+                and self.phase == "ready"
+                and self.character == char_id
+                and self.engine == engine
+            ):
+                self._prewarmed_done.add((engine, char_id))
+        except asyncio.CancelledError:
+            return
+        except Exception:
+            LOG.exception("Background greeting prewarm failed")
+
+    def _model_mtime_ns(self) -> int:
+        spec = get_character(self.character)
+        for path in (spec.voice_model, spec.voice_model.parent / "compact.safetensors"):
+            try:
+                if path.is_file():
+                    return path.stat().st_mtime_ns
+            except OSError:
+                continue
+        return 0
+
+    def _cache_key(
+        self,
+        text: str,
+        steps: int,
+        emotion: str = "neutral",
+        seed: int | None = None,
+    ) -> VoiceCacheKey | None:
+        if self.disk_cache is None or self.voice is None:
+            return None
+        spec = get_character(self.character)
+        return VoiceCacheKey(
+            engine_revision=str(self.voice.info.get("engine_revision") or self.engine),
+            character=self.character,
+            adapter=str(self.voice.info.get("adapter") or spec.voice_adapter),
+            model_mtime_ns=self._model_mtime_ns(),
+            steps=steps,
+            emotion=emotion,
+            seed=seed,
+            text=text,
+        )
 
     def _trim(self):
         if self.voice and hasattr(self.voice, "trim"):
@@ -107,10 +358,14 @@ class Desktop:
             self.worker.submit(self._trim)
 
     def _release(self):
-        if hasattr(self.voice, "close"):
-            self.voice.close()
+        voices = self.pool.clear()
+        if self.voice is not None:
+            voices.append(self.voice)
+        self._close_voices(voices)
         self.voice = None
         self.cache.clear()
+        self._warm_state.clear()
+        self._prewarmed_done.clear()
 
     async def release(self):
         if self.phase == "idle":
@@ -118,6 +373,7 @@ class Desktop:
         if self.active or self.phase not in ("ready", "error"):
             raise HTTPException(409, "请等加载或合成结束后再释放模型。")
         self.phase = "releasing"
+        self._cancel_prewarm()
         if self.trim_handle:
             self.trim_handle.cancel()
             self.trim_handle = None
@@ -128,21 +384,74 @@ class Desktop:
 
     def _load(self):
         start = time.perf_counter()
-        self.voice = self.factory()
+        # VRAM safety red line: when max_resident == 1, close any old instance BEFORE loading new.
+        if self.pool.max_resident == 1:
+            old_voices = self.pool.clear()
+            if self.voice is not None:
+                old_voices.append(self.voice)
+            self._close_voices(old_voices)
+            self.voice = None
+            self._warm_state.clear()
+        self.cache.clear()
+        voice = self.factory()
+        self.voice = voice
         self.phase = "warming"
-        self.voice.warmup()
-        self.default_steps = self.voice.info.get("default_steps", DEFAULT_STEPS)
+        voice.warmup()
+        allowed_steps = CPU_STEPS if self.engine == "cpu" else RUST_STEPS
+        if self._preferred_steps is not None and self._preferred_steps in allowed_steps:
+            self.default_steps = self._preferred_steps
+        else:
+            self.default_steps = voice.info.get("default_steps", DEFAULT_STEPS)
         self.cache_steps = self.default_steps
-        for i, text in enumerate(CANNED):
-            self.cache[text] = self.voice.synthesize(text, self.cache_steps, 3000 + i)[0]
-        self.info = {**self.voice.info, "startup_s": round(time.perf_counter() - start, 2)}
+
+        spec = get_character(self.character)
+        cacheable = self._cacheable_phrases()
+        if self.disk_cache is not None:
+            for text in cacheable:
+                key = self._cache_key(text, self.cache_steps, "neutral", None)
+                if key is not None:
+                    hit = self.disk_cache.get(key)
+                    if hit is not None:
+                        self.cache[text] = hit
+
+        warmup_clip = getattr(voice, "warmup_clip", None)
+        if isinstance(warmup_clip, tuple) and len(warmup_clip) == 3:
+            w_text, w_steps, w_clip = warmup_clip
+            if w_steps == self.cache_steps and w_text in cacheable and w_text not in self.cache:
+                self.cache[w_text] = w_clip
+                if self.disk_cache is not None:
+                    key = self._cache_key(w_text, self.cache_steps, "neutral", None)
+                    if key is not None:
+                        self.disk_cache.put(key, w_clip)
+
+        if spec.canned_phrases:
+            first_phrase = spec.canned_phrases[0]
+            if first_phrase not in self.cache:
+                clip = voice.synthesize(first_phrase, self.cache_steps, 3000)[0]
+                self.cache[first_phrase] = clip
+                if self.disk_cache is not None:
+                    key = self._cache_key(first_phrase, self.cache_steps, "neutral", None)
+                    if key is not None:
+                        self.disk_cache.put(key, clip)
+
+        self.info = {**voice.info, "startup_s": round(time.perf_counter() - start, 2)}
         self._trim()
+        pool_key = (self.engine, self.character)
+        evicted = self.pool.put_warm(pool_key, voice)
+        self._close_voices(evicted)
+        self._warm_state[pool_key] = (dict(self.cache), dict(self.info), self.default_steps, self.cache_steps)
+        if len(self._warm_state) > self.pool.max_resident:
+            valid_keys = set(self.pool._entries.keys())
+            for stale_key in list(self._warm_state.keys()):
+                if stale_key not in valid_keys:
+                    self._warm_state.pop(stale_key, None)
 
     async def boot(self):
         try:
             await asyncio.get_running_loop().run_in_executor(self.worker, self._load)
             self.phase = "ready"
             LOG.info("Voice ready %s", self.info)
+            self._start_prewarm()
         except Exception as exc:
             self.phase = "error"
             self.error = str(exc)
@@ -168,6 +477,7 @@ class Desktop:
             raise HTTPException(422, str(exc)) from exc
         if self.active:
             self.finish(self.active)
+        self._cancel_prewarm()
         self.active = turn
         if not single:
             # A browser can close between POST and opening the response stream.
@@ -195,6 +505,8 @@ class Desktop:
                 if self.trim_handle:
                     self.trim_handle.cancel()
                 self.trim_handle = asyncio.get_running_loop().call_later(8, self._trim_idle)
+            if self.phase == "ready":
+                self._start_prewarm()
 
     def _generate(self, turn, text, index):
         if turn.stop.is_set():
@@ -218,16 +530,34 @@ class Desktop:
             self.progress = None
 
     async def clip(self, turn, text, index):
-        cached = (
+        can_cache = (
             turn.seed is None and turn.steps == self.cache_steps
-            and turn.emotion == "neutral" and text in self.cache
+            and turn.emotion == "neutral"
         )
-        if cached:
+        if can_cache and text in self.cache:
             clip = self.cache[text]
+            cached = True
         else:
-            clip = await asyncio.get_running_loop().run_in_executor(
-                self.worker, self._generate, turn, text, index
-            )
+            cacheable = can_cache and text in self._cacheable_phrases()
+            cache_key = None
+            hit = None
+            if cacheable and self.disk_cache is not None:
+                cache_key = self._cache_key(text, self.cache_steps, "neutral", None)
+                if cache_key is not None:
+                    hit = self.disk_cache.get(cache_key)
+            if hit is not None:
+                self.cache[text] = hit
+                clip = hit
+                cached = True
+            else:
+                clip = await asyncio.get_running_loop().run_in_executor(
+                    self.worker, self._generate, turn, text, index
+                )
+                cached = False
+                if cacheable:
+                    self.cache[text] = clip
+                    if self.disk_cache is not None and cache_key is not None:
+                        self.disk_cache.put(cache_key, clip)
         if turn.stop.is_set():
             raise Interrupted()
         return clip, cached
@@ -278,11 +608,32 @@ def encode_event(kind, **data):
     return (json.dumps({"type": kind, **data}, ensure_ascii=False) + "\n").encode()
 
 
-def make_app(factory=RustVoice, *, open_url=None, chat_only=False, factories=None, initial="rust"):
+def make_app(
+    factory=RustVoice,
+    *,
+    open_url=None,
+    chat_only=False,
+    factories=None,
+    initial="rust",
+    initial_character: str = DEFAULT_CHARACTER,
+    persist_prefs: bool = False,
+    disk_cache: DiskVoiceCache | None = None,
+    max_resident: int | None = None,
+):
     @asynccontextmanager
     async def lifespan(app):
-        desk = app.state.desk = Desktop(factory)
+        app.state.prefs = load_prefs() if persist_prefs else RuntimePrefs(
+            character=initial_character,
+            engine=initial,
+        )
+        desk = app.state.desk = Desktop(
+            factory,
+            disk_cache=disk_cache,
+            max_resident=max_resident,
+            preferred_steps=app.state.prefs.voice_steps if persist_prefs else None,
+        )
         desk.engine = initial
+        desk.character = initial_character
         desk.phase = "loading"
         desk.loading = asyncio.create_task(desk.boot())
 
@@ -300,6 +651,7 @@ def make_app(factory=RustVoice, *, open_url=None, chat_only=False, factories=Non
                 browser.cancel()
             if desk.active:
                 desk.finish(desk.active)
+            desk._cancel_prewarm()
             if desk.loading:
                 await desk.loading
             if desk.release_task and not desk.release_task.done():
@@ -308,6 +660,9 @@ def make_app(factory=RustVoice, *, open_url=None, chat_only=False, factories=Non
                 desk.trim_handle.cancel()
             await asyncio.get_running_loop().run_in_executor(desk.worker, desk._release)
             desk.worker.shutdown(wait=True, cancel_futures=True)
+            for spec in CHARACTERS.values():
+                cleanup_compact_safetensors(spec.voice_model, session_exit=True)
+            await close_chat_clients()
 
     app = FastAPI(title="桌宠语音", lifespan=lifespan, docs_url=None, redoc_url=None)
     app.include_router(chat_router)
@@ -346,10 +701,26 @@ def make_app(factory=RustVoice, *, open_url=None, chat_only=False, factories=Non
         return response
 
     @app.get("/avatar/服装配置索引.json")
-    async def outfits():
-        files = sorted((AVATAR / "models").glob("*/*.model3.json"), key=lambda p: p.name)
-        return [{"服装": OUTFITS.get(p.name.split(".")[0], p.name.split(".")[0]),
-                 "模型配置": p.relative_to(AVATAR).as_posix()} for p in files]
+    async def outfits(character: str = "fubuki"):
+        if not CHAR_ID_RE.fullmatch(character):
+            raise HTTPException(400, "无效的角色标识。")
+        models_root = AVATAR / character / "models"
+        if not models_root.is_dir() and character == "fubuki":
+            models_root = AVATAR / "models"
+        files = sorted(models_root.glob("*/*.model3.json"), key=lambda p: p.name) if models_root.is_dir() else []
+        items = []
+        for p in files:
+            stem = p.name.split(".")[0]
+            label = get_outfit_label(character, stem)
+            if not label:
+                info_file = p.parent / "服装信息.json"
+                if info_file.is_file():
+                    try:
+                        label = json.loads(info_file.read_text(encoding="utf-8")).get("服装名称")
+                    except Exception:
+                        label = None
+            items.append({"服装": label or stem, "模型配置": p.relative_to(AVATAR).as_posix()})
+        return items
 
     @app.get("/avatar/{asset:path}")
     async def avatar(asset: str):
@@ -402,23 +773,119 @@ def make_app(factory=RustVoice, *, open_url=None, chat_only=False, factories=Non
             raise HTTPException(500, f"无法启动监控 TUI：{exc}") from None
         return {"ok": True}
 
+    def _bind_factory(factory, character: str):
+        try:
+            sig = inspect.signature(factory)
+        except (TypeError, ValueError):
+            return factory
+        params = list(sig.parameters.values())
+        if any(p.name == "character" or p.kind is inspect.Parameter.VAR_KEYWORD for p in params):
+            return lambda: factory(character=character)
+        if not params:
+            return factory
+        positional = [
+            p for p in params
+            if p.kind in (inspect.Parameter.POSITIONAL_ONLY, inspect.Parameter.POSITIONAL_OR_KEYWORD)
+        ]
+        if len(positional) == 1 and positional[0].name != "cpu":
+            return lambda: factory(character)
+        return factory
+
+    @app.get("/v1/prefs")
+    async def get_prefs():
+        return asdict(app.state.prefs)
+
+    @app.put("/v1/prefs")
+    async def put_prefs(body: PrefsUpdate):
+        updates = body.model_dump(exclude_none=True)
+        if persist_prefs:
+            app.state.prefs = save_prefs(**updates)
+        else:
+            app.state.prefs = merge_prefs(app.state.prefs, **updates)
+        desk = app.state.desk
+        allowed_steps = CPU_STEPS if desk.engine == "cpu" else RUST_STEPS
+        desk._preferred_steps = app.state.prefs.voice_steps
+        if app.state.prefs.voice_steps in allowed_steps:
+            desk.default_steps = app.state.prefs.voice_steps
+        return asdict(app.state.prefs)
+
+    @app.get("/v1/characters")
+    async def list_characters():
+        return {
+            "items": character_catalog(AVATAR),
+            "default": DEFAULT_CHARACTER,
+            "active": app.state.desk.character,
+        }
+
+    @app.post("/v1/prefetch")
+    async def prefetch(character: CharacterId):
+        """Warm OS file cache for an upcoming character switch."""
+        queued = prefetch_character_assets(character)
+        return {"queued": queued, "character": character}
+
     @app.post("/v1/wake")
-    async def wake(engine: Literal["rust", "cpu"] | None = None):
+    async def wake(
+        engine: Literal["rust", "cpu"] | None = None,
+        character: CharacterId | None = None,
+    ):
         desk = app.state.desk
         async with desk.switch_lock:
+            desk._cancel_prewarm()
             if desk.release_task and not desk.release_task.done():
                 await asyncio.shield(desk.release_task)
-            if engine and engine != desk.engine:
-                if not factories or engine not in factories:
-                    raise HTTPException(409, "此入口不支持切换，请使用主聊天入口。")
-                desk.release_task = asyncio.create_task(desk.release())
-                await asyncio.shield(desk.release_task)
-                desk.factory = factories[engine]
-                desk.engine = engine
+            target_engine = engine or desk.engine
+            target_character = character or desk.character
+            switched = target_engine != desk.engine or target_character != desk.character
+            if switched:
+                if not factories or target_engine not in factories:
+                    if target_engine != desk.engine:
+                        raise HTTPException(409, "此入口不支持切换，请使用主聊天入口。")
+                if desk.loading and not desk.loading.done():
+                    await asyncio.shield(desk.loading)
+                if desk.active:
+                    desk.finish(desk.active)
+                desk._cancel_prewarm()
+                pool_key = (target_engine, target_character)
+                warm = desk.pool.get_warm(pool_key)
+                if warm is not None:
+                    desk.voice = warm
+                    desk.engine = target_engine
+                    desk.character = target_character
+                    state = desk._warm_state.get(pool_key)
+                    if state is not None:
+                        cached_map, info_map, def_steps, cache_steps = state
+                        desk.cache = dict(cached_map)
+                        desk.info = dict(info_map)
+                        desk.default_steps = def_steps
+                        desk.cache_steps = cache_steps
+                    desk.error = None
+                    desk.phase = "ready"
+                    desk._start_prewarm()
+                else:
+                    if desk.pool.max_resident == 1:
+                        desk.release_task = asyncio.create_task(desk.release())
+                        await asyncio.shield(desk.release_task)
+                    else:
+                        if desk.trim_handle:
+                            desk.trim_handle.cancel()
+                            desk.trim_handle = None
+                        desk.cache.clear()
+                        desk.info = {}
+                        desk.error = None
+                        desk.phase = "idle"
+                    if factories and target_engine in factories:
+                        desk.factory = _bind_factory(factories[target_engine], target_character)
+                    desk.engine = target_engine
+                    desk.character = target_character
             if desk.phase == "idle":
                 desk.phase = "loading"
                 desk.loading = asyncio.create_task(desk.boot())
-            return {"status": desk.phase, "engine": desk.engine}
+            if switched:
+                if persist_prefs:
+                    app.state.prefs = save_prefs(character=desk.character, engine=desk.engine)
+                else:
+                    app.state.prefs = merge_prefs(app.state.prefs, character=desk.character, engine=desk.engine)
+            return {"status": desk.phase, "engine": desk.engine, "character": desk.character}
 
     @app.post("/v1/release")
     async def release():
@@ -453,7 +920,13 @@ def make_app(factory=RustVoice, *, open_url=None, chat_only=False, factories=Non
         return FileResponse(STATIC / "bgm.js", media_type="text/javascript")
 
     def _bgm_payload(items=None):
+        mio_theme = next((
+            f"/theme/bgm/mio_theme.{ext}"
+            for ext in ("ogg", "mp3", "wav", "m4a", "flac")
+            if (STATIC / "theme" / "bgm" / f"mio_theme.{ext}").is_file()
+        ), None)
         return {
+            "mio_theme_url": mio_theme,
             "items": list_bgms() if items is None else items,
             "removed_builtins": list_hidden_builtins(),
             "hidden_builtins": count_hidden_builtins(),
@@ -536,7 +1009,8 @@ def make_app(factory=RustVoice, *, open_url=None, chat_only=False, factories=Non
         else:
             progress = None
         state = dict(
-            service="pet-voice-v1", status=desk.phase, error=desk.error, runtime=desk.info, engine=desk.engine,
+            service="pet-voice-v1", status=desk.phase, error=desk.error, runtime=desk.info,
+            engine=desk.engine, character=desk.character,
             default_steps=desk.default_steps, cache_steps=desk.cache_steps, cached_phrases=list(desk.cache),
             progress=progress, active=desk.active is not None,
         )
@@ -667,20 +1141,39 @@ def main():
 
     sys.path.insert(0, str(ROOT / ".petdeps"))
     if importlib.util.find_spec("websockets") is None:
-        raise SystemExit("Missing .petdeps/websockets. See PET_VOICE.md for the install command.")
-    from .worker import VoiceWorker
+        raise SystemExit("Missing .petdeps/websockets. See README.md for the install command.")
+    from .worker import create_engine_instance
     import os
 
-    def create_voice(cpu=False):
-        return VoiceWorker(cpu=cpu,
-                           threads=args.threads or min(20, os.cpu_count() or 4),
-                           eager=args.eager, legacy=args.legacy,
-                           gpu_backup=args.gpu_backup)
+    prefs = load_prefs()
 
-    initial = "cpu" if args.cpu_fast else "rust"
-    factories = {"rust": create_voice, "cpu": lambda: create_voice(True)}
-    app = make_app(factories[initial], open_url=url if args.open else None, chat_only=args.chat,
-                   factories=None if args.gpu_backup else factories, initial=initial)
+    def create_voice(cpu=False, character="fubuki"):
+        return create_engine_instance(
+            cpu=cpu,
+            threads=args.threads or min(20, os.cpu_count() or 4),
+            eager=args.eager,
+            legacy=args.legacy,
+            gpu_backup=args.gpu_backup,
+            character=character,
+        )
+
+    initial = "cpu" if args.cpu_fast else prefs.engine
+    initial_character = prefs.character
+    factories = {
+        "rust": lambda character="fubuki": create_voice(False, character),
+        "cpu": lambda character="fubuki": create_voice(True, character),
+    }
+    app = make_app(
+        lambda: factories[initial](character=initial_character),
+        open_url=url if args.open else None,
+        chat_only=args.chat,
+        factories=None if args.gpu_backup else factories,
+        initial=initial,
+        initial_character=initial_character,
+        persist_prefs=True,
+        disk_cache=DiskVoiceCache(),
+        max_resident=configured_max_resident(),
+    )
     config = uvicorn.Config(
         app, host="127.0.0.1", port=args.port, ws="websockets-sansio",
         ws_max_size=16384, ws_per_message_deflate=False, access_log=False,

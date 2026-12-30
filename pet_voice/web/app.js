@@ -20,11 +20,17 @@ async function request(path, method = 'GET', data, signal) {
 }
 
 const voiceOptions=configureVoiceSteps(el('steps'));
+function activeCharId() {
+  return window.KonDreamTheme?.getId?.() || 'fubuki';
+}
 async function wake(){
   booted=false;
   el('error').textContent='';
   el('start').disabled=true;
-  try{await request('/v1/wake?engine='+voiceOptions.engine.value,'POST',{})}
+  try{
+    const url='/v1/wake?engine='+encodeURIComponent(voiceOptions.engine.value)+'&character='+encodeURIComponent(activeCharId());
+    await request(url,'POST',{});
+  }
   catch(e){el('error').textContent=e.message}
 }
 voiceOptions.engine.addEventListener('change',wake);
@@ -40,9 +46,10 @@ async function status() {
     if (booted) {
       voiceOptions.engine.value=info.engine;
       const m = info.runtime;
+      const charName = window.KonDreamTheme?.get?.(info.character)?.name || info.character || '';
       const engineLabel = m.engine ? (m.engine + ' · ' + (m.backend || 'local').toUpperCase() + (m.precision ? ' · ' + m.precision.toUpperCase() : '')) : (m.gpu || ('CPU · '+m.threads+' 线程'));
-      el('device').textContent = [engineLabel, m.cpu_mode ? 'INT8' : m.graph_slots ? 'CUDA Graph' : '常规模式',
-        m.watermarked ? '含水印' : '无水印'].join('  ·  ');
+      el('device').textContent = [charName, engineLabel, m.cpu_mode ? 'INT8' : m.graph_slots ? 'CUDA Graph' : '常规模式',
+        m.watermarked ? '含水印' : '无水印'].filter(Boolean).join('  ·  ');
     }
   } catch {
     booted = false;
@@ -78,16 +85,23 @@ function draw(clip, offset = 0) {
   }
   ctx.lineWidth = 2.8;
   ctx.lineCap = 'round';
+  const themeStyle = getComputedStyle(document.documentElement);
+  const waveActive = themeStyle.getPropertyValue('--wave-active').trim() || '#85f6ff';
+  const waveIdle = themeStyle.getPropertyValue('--wave-idle').trim() || '#a7c9eb';
   for (let i=0; i<bars; i++) {
     const height = clip ? Math.max(1,clip.bars[i]*(h-6)) : 1;
     const x = (i+.5)*w/bars;
-    ctx.strokeStyle = i/bars < played ? '#85f6ff' : '#a7c9eb';
+    ctx.strokeStyle = i/bars < played ? waveActive : waveIdle;
     ctx.beginPath(); ctx.moveTo(x,(h-height)/2); ctx.lineTo(x,(h+height)/2); ctx.stroke();
   }
   const level = clip && offset < clip.seconds ? clip.mouth[Math.floor(offset * clip.mouth_hz)] || 0 : 0;
   el('mouth').value = level;
   el('amount').textContent = level.toFixed(2);
 }
+window.addEventListener('kondream-character-change', () => {
+  draw(current || null, 0);
+  if (!current) wake();
+});
 
 function refresh() {
   const turn = current;
@@ -183,7 +197,7 @@ function appendClip(c) {
   const caption = document.createElement('span');
   caption.lang = 'ja';
   caption.textContent = c.text;
-  caption.title = c.text;
+  caption.ariaDescription = c.text;
   const detail = document.createElement('small');
   detail.textContent = [c.seconds.toFixed(2)+' s',c.cached ? '缓存' : Math.round(c.synthesis_ms)+' ms','种子 '+c.seed].join('  ·  ');
   label.append(caption,detail);
@@ -213,30 +227,34 @@ async function ingest(turn, text) {
 async function receive(turn,response) {
   const reader = response.body.pipeThrough(new TextDecoderStream()).getReader();
   let pending = '';
-  while (current === turn) {
-    const {value,done} = await reader.read();
-    if (done) throw new Error('语音连接提前结束。');
-    pending += value;
-    const lines = pending.split('\n');
-    pending = lines.pop();
-    for (const line of lines) {
-      if (current !== turn) return;
-      const c = JSON.parse(line);
-      if (c.type === 'done') {
-        turn.done = finished = true;
-        el('save').disabled = false;
-        return;
+  try {
+    while (current === turn) {
+      const {value,done} = await reader.read();
+      if (done) throw new Error('语音连接提前结束。');
+      pending += value;
+      const lines = pending.split('\n');
+      pending = lines.pop();
+      for (const line of lines) {
+        if (current !== turn) return;
+        const c = JSON.parse(line);
+        if (c.type === 'done') {
+          turn.done = finished = true;
+          el('save').disabled = false;
+          return;
+        }
+        if (c.type === 'interrupted') return stop();
+        if (c.type !== 'audio') throw new Error(c.message || '合成失败。');
+        c.bytes = Uint8Array.from(atob(c.wav_base64), x => x.charCodeAt(0));
+        delete c.wav_base64;
+        c.buffer = await audio.decodeAudioData(c.bytes.buffer.slice(0));
+        if (current !== turn) return;
+        if (!clips.length) el('first').textContent = Math.round(performance.now()-turn.start) + ' ms';
+        schedule(turn,c);
+        appendClip(c);
       }
-      if (c.type === 'interrupted') return stop();
-      if (c.type !== 'audio') throw new Error(c.message || '合成失败。');
-      c.bytes = Uint8Array.from(atob(c.wav_base64), x => x.charCodeAt(0));
-      delete c.wav_base64;
-      c.buffer = await audio.decodeAudioData(c.bytes.buffer.slice(0));
-      if (current !== turn) return;
-      if (!clips.length) el('first').textContent = Math.round(performance.now()-turn.start) + ' ms';
-      schedule(turn,c);
-      appendClip(c);
     }
+  } finally {
+    reader.releaseLock();
   }
 }
 

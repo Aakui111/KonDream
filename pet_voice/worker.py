@@ -9,7 +9,7 @@ from .engine import Voice as RustVoice
 from .engine_types import DEFAULT_STEPS, Interrupted
 
 
-def _serve(pipe, cancelled, cpu, threads, eager, legacy, gpu_backup):
+def _serve(pipe, cancelled, cpu, threads, eager, legacy, gpu_backup, character="fubuki"):
     try:
         if gpu_backup or cpu:
             import sys
@@ -35,9 +35,9 @@ def _serve(pipe, cancelled, cpu, threads, eager, legacy, gpu_backup):
         elif gpu_backup:
             voice = voice_type(graphs=not eager, compact=not legacy)
         else:
-            voice = voice_type()
+            voice = voice_type(character=character)
 
-        voice.info["default_steps"] = 24 if gpu_backup else DEFAULT_STEPS
+        voice.info["default_steps"] = DEFAULT_STEPS
         voice.info["worker_pid"] = os.getpid()
         pipe.send(("ok", voice.info))
     except Exception as error:
@@ -86,8 +86,9 @@ class VoiceWorker:
     """All engine calls run sequentially on one private process."""
 
     def __init__(self, *, cpu=False, threads=4, eager=False,
-                 legacy=False, gpu_backup=False):
+                 legacy=False, gpu_backup=False, character="fubuki"):
         self.gpu_backup = gpu_backup or cpu
+        self.character = character
         ctx = multiprocessing.get_context("spawn")
         self.cuda = not cpu
         self.accelerator = not cpu
@@ -96,7 +97,7 @@ class VoiceWorker:
         self.stop = ctx.Event()
         self.process = ctx.Process(
             target=_serve, daemon=True,
-            args=(child, self.stop, cpu, threads, eager, legacy, gpu_backup),
+            args=(child, self.stop, cpu, threads, eager, legacy, gpu_backup, character),
         )
         self.process.start()
         child.close()
@@ -164,3 +165,29 @@ class VoiceWorker:
             self.process.join(timeout=5)
         if self.process.exitcode is not None:
             self.process.close()
+
+
+def create_engine_instance(
+    *,
+    cpu: bool = False,
+    threads: int = 4,
+    eager: bool = False,
+    legacy: bool = False,
+    gpu_backup: bool = False,
+    character: str = "fubuki",
+):
+    """Create the appropriate engine handle for the requested runtime mode.
+
+    Rust mode talks directly to RustVoice (skipping an extra Windows spawn
+    Python process), while CPU/GPU-backup stay isolated in VoiceWorker.
+    """
+    if not cpu and not gpu_backup:
+        return RustVoice(character=character)
+    return VoiceWorker(
+        cpu=cpu,
+        threads=threads,
+        eager=eager,
+        legacy=legacy,
+        gpu_backup=gpu_backup,
+        character=character,
+    )

@@ -29,9 +29,9 @@ STATUS = {
 RESULT = {"done": "完成", "interrupted": "打断", "timeout": "超时", "error": "失败"}
 EMOTION = {"neutral": "自然", "gentle": "温柔", "playful": "俏皮", "happy": "开心", "surprised": "惊讶"}
 STAGES = [
-    ("predict_duration", "Duration", "#5ce1e6"),
-    ("sample_rf", "RF / Flow", "#6aa8ff"),
-    ("decode_latent", "DACVAE", "#c084fc"),
+    (("predict_duration",), "Duration", "#5ce1e6"),
+    (("sample", "sample_rf"), "RF / Flow", "#6aa8ff"),
+    (("decode", "decode_latent"), "DACVAE", "#c084fc"),
 ]
 BORDER = "#3b4c73"
 
@@ -121,6 +121,8 @@ def build_header(state, port, started_at):
         sub.append(f" {mode_tag} · CUDA #{info.get('device', 0)}", style="bold #e2e8f0")
     sub.append(f"     {precision}", style="#9fb0cc")
     sub.append(f"     {rate} Hz", style="#9fb0cc")
+    if state.get("character"):
+        sub.append(f"     {state['character']}", style="#7dd3fc")
     sub.append(f"     ↑ {fmt_uptime(time.monotonic() - started_at)}", style="#6b7e9c")
 
     return Panel(Group(top, sub), box=box.ROUNDED, border_style=BORDER, padding=(0, 1))
@@ -162,8 +164,8 @@ def build_status_panel(state, proc_cpu, proc_rss, sys_cpu, mem_used, mem_total, 
         )
     else:
         info = state.get("runtime") or {}
-        load_s = info.get("load_s", 0)
-        warm_s = info.get("warmup_s", 0)
+        load_s = float(info.get("load_s") or info.get("startup_s") or ((info.get("setup_ms") or 0) / 1000.0))
+        warm_s = float(info.get("warmup_s") or 0)
         cached_n = len(state.get("cached_phrases", []))
         footer.append(
             f" 加载 {load_s:.2f}s   预热 {warm_s:.2f}s   缓存短句 {cached_n} 条",
@@ -202,7 +204,11 @@ def build_stages_panel(state):
     current, recent = state.get("current"), state.get("recent", [])
     detail = current or (recent[0] if recent else None)
     stages = (detail or {}).get("stages_ms") or {}
-    total = sum(float(stages.get(k, 0) or 0) for k, _, _ in STAGES)
+    stage_vals = [
+        (label, color, next((float(stages[k]) for k in keys if stages.get(k) is not None), 0.0))
+        for keys, label, color in STAGES
+    ]
+    total = sum(val for _, _, val in stage_vals)
 
     table = Table.grid(expand=True, padding=(0, 1))
     table.add_column(width=12, style="#9fb0cc")
@@ -211,8 +217,7 @@ def build_stages_panel(state):
     table.add_column(width=8, justify="right", style="#c084fc")
 
     if total > 0:
-        for key, label, color in STAGES:
-            val = float(stages.get(key, 0) or 0)
+        for label, color, val in stage_vals:
             ratio = val / total
             table.add_row(label, dot_bar(ratio, 40, color), f"{val:6.2f} ms", f"{ratio * 100:5.1f}%")
     else:
@@ -280,14 +285,25 @@ def sample_metrics(state, gpu):
     mem_pct = mem.percent
     proc_cpu = 0.0
     proc_rss = None
-    pid = (state.get("runtime") or {}).get("worker_pid")
-    if pid:
-        try:
-            proc = psutil.Process(pid)
-            proc_cpu = proc.cpu_percent()
-            proc_rss = proc.memory_info().rss / 2**20
-        except psutil.Error:
-            pass
+    info = state.get("runtime") or {}
+    pids = []
+    for key in ("rust_server_pid", "worker_pid"):
+        pid = info.get(key)
+        if pid and pid not in pids:
+            pids.append(pid)
+    if pids:
+        rss_total = 0.0
+        seen_any = False
+        for pid in pids:
+            try:
+                proc = psutil.Process(pid)
+                proc_cpu += proc.cpu_percent()
+                rss_total += proc.memory_info().rss / 2**20
+                seen_any = True
+            except psutil.Error:
+                pass
+        if seen_any:
+            proc_rss = rss_total
     return (proc_cpu, proc_rss, sys_cpu, mem_used, mem_total, mem_pct, gpu)
 
 

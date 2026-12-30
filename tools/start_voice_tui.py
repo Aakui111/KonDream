@@ -5,6 +5,7 @@ import subprocess
 import sys
 import time
 import urllib.error
+import urllib.parse
 import urllib.request
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -13,6 +14,11 @@ PYTHON = ROOT / ".petservice" / "Scripts" / "python.exe"
 CPU_MONITOR_PY = ROOT / "Irodori-TTS" / ".venv" / "Scripts" / "python.exe"
 MONITOR = ROOT / "pet_voice" / "rust_runtime" / "bin" / "irodori-monitor.exe"
 SWITCH_EXIT = 42
+
+
+def _service_port() -> int:
+    parsed = urllib.parse.urlsplit(SERVICE_URL)
+    return parsed.port or 8876
 
 
 def reset_terminal():
@@ -64,7 +70,8 @@ def run_cpu_monitor():
     env["PYTHONUTF8"] = "1"
     env["PYTHONPATH"] = str(ROOT)
     code = subprocess.call([
-        str(CPU_MONITOR_PY), "-X", "utf8", "-u", "-m", "pet_voice.monitor", "--auto-switch",
+        str(CPU_MONITOR_PY), "-X", "utf8", "-u", "-m", "pet_voice.monitor",
+        "--port", str(_service_port()), "--auto-switch",
     ], cwd=ROOT, env=env)
     reset_terminal()
     return code
@@ -123,7 +130,7 @@ def main():
                     time.sleep(0.5)
                     continue
             if health.get("service") != "pet-voice-v1":
-                raise RuntimeError("8876 端口由其他服务占用。")
+                raise RuntimeError(f"{_service_port()} 端口由其他服务占用。")
             status = health.get("status")
             if status == "idle":
                 request("/v1/wake", {})

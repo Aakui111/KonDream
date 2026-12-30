@@ -1,6 +1,7 @@
 """Shared voice types and light helpers; importing this module never loads PyTorch/CUDA."""
 
 import io
+import struct
 import wave
 from dataclasses import dataclass
 from pathlib import Path
@@ -25,6 +26,28 @@ class Clip:
     ms: float
     stages_ms: dict[str, float]
     peak: float
+
+
+def canonical_pcm16_wav(pcm: bytes, rate: int = 48000) -> bytes:
+    """Wrap raw mono PCM16 samples in a canonical 44-byte RIFF/WAVE header."""
+    data_size = len(pcm)
+    header = struct.pack(
+        "<4sI4s4sIHHIIHH4sI",
+        b"RIFF",
+        36 + data_size,
+        b"WAVE",
+        b"fmt ",
+        16,
+        1,
+        1,
+        rate,
+        rate * 2,
+        2,
+        16,
+        b"data",
+        data_size,
+    )
+    return header + pcm
 
 
 def encode_wave(data, rate):

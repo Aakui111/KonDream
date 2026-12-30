@@ -6,7 +6,7 @@ button,select,input[type=radio],input[type=checkbox]{cursor:pointer}
 button{background:none;border:0;padding:0}
 button:disabled{opacity:.45;cursor:default}
 button:not(:disabled):hover,a:hover{filter:brightness(.88)}
-input:focus-visible,textarea:focus-visible,button:focus-visible,select:focus-visible,a:focus-visible,input[type=radio]:focus-visible+span{outline:3px solid #53bee3;outline-offset:2px}
+input:focus-visible,textarea:focus-visible,button:focus-visible,select:focus-visible,a:focus-visible,input[type=radio]:focus-visible+span{outline:3px solid var(--game-blue, #53bee3);outline-offset:2px}
 header,footer,.row,.brand,.actions,.example,.check,#status,.options{display:flex;align-items:center;gap:12px}
 header,footer,.row{justify-content:space-between}
 header{padding:32px 3px}
@@ -55,7 +55,7 @@ progress::-webkit-progress-value{background:var(--mint)}
 .stats{display:grid;grid-template-columns:repeat(3,1fr);border-top:1px solid #ffffff27;padding-top:18px}
 .stats strong{font-size:21px;display:block;font-weight:500;font-variant-numeric:tabular-nums}
 .clips{min-height:200px}
-#save,li a{color:#236552;font-size:14px;text-decoration:none}
+#save,li a{color:var(--game-blue-deep, #236552);font-size:14px;text-decoration:none}
 #count{padding:2px 8px}
 #empty{padding:26px 0;text-align:center}
 ol{list-style:none;margin:15px 0 0;padding:0;max-height:380px;overflow:auto}
@@ -174,7 +174,7 @@ textarea:focus { border-color:var(--game-blue); box-shadow:0 0 0 4px rgba(50,196
 progress::-webkit-progress-bar { background:rgba(255,255,255,.22); }
 progress::-webkit-progress-value { background:#b7f4ff; }
 #save { color:var(--game-blue-deep); border:1px solid rgba(50,196,237,.35); padding:7px 12px; border-radius:999px; background:#fff; }
-li { border-top-color:rgba(112,138,183,.18); }
+li { border-top-color:var(--dream-line, rgba(112,138,183,.18)); }
 li button { color:var(--game-blue-deep); background:#e8faff; border:1px solid #b8eaf7; }
 .active button { background:#d8f8ff; }
 footer { max-width:1360px; margin:16px auto 0; color:white; background:#3d4567bb; border-radius:18px; padding:9px 18px; }

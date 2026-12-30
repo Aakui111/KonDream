@@ -217,3 +217,296 @@ class ReplyTests(unittest.IsolatedAsyncioTestCase):
                 self.assertNotIn('KonDream.exe', cmd[0])
                 self.assertIn(str(monitor), cmd)
                 self.assertEqual(cmd[-1], '8876')
+
+    async def test_mio_persona_send_deepseek_and_gemini(self):
+        ds_req = SimpleNamespace(headers={"x-deepseek-key": "test"})
+        gm_req = SimpleNamespace(headers={"x-gemini-key": "test"})
+        reply_json = '{"zh":"こんばんみぉーん！吹雪刚才还来蹭饭呢～","ja":"こんばんみぉーん！フブキならさっきご飯食べに来たよ！"}'
+
+        with patch.object(httpx.AsyncClient, "post", return_value=result(reply_json)) as api:
+            res = await send(Chat(model="deepseek-flash", language="zh_ja", character="mio", messages=["白上吹雪今天来找你了吗？"]), ds_req)
+            self.assertEqual(res["reply"], "こんばんみぉーん！吹雪刚才还来蹭饭呢～")
+            sent_messages = api.call_args.kwargs["json"]["messages"]
+            sys_prompt = sent_messages[0]["content"]
+            self.assertIn("大神澪", sys_prompt)
+            self.assertIn("こんばんみぉーん", sys_prompt)
+            self.assertNotIn("你是hololive白上吹雪", sys_prompt)
+            self.assertNotIn("KONKON好狐", sys_prompt)
+            hint_msg = sent_messages[-2]["content"]
+            self.assertIn("吹雪", hint_msg)
+
+        with patch.object(httpx.AsyncClient, "post", return_value=gemini_result(reply_json)) as api:
+            res = await send(Chat(model="gemini-3.5-flash-lite", language="zh_ja", character="mio", messages=["白上吹雪今天来找你了吗？"]), gm_req)
+            self.assertEqual(res["reply"], "こんばんみぉーん！吹雪刚才还来蹭饭呢～")
+            sys_prompt = api.call_args.kwargs["json"]["systemInstruction"]["parts"][0]["text"]
+            self.assertIn("大神澪", sys_prompt)
+            self.assertIn("こんばんみぉーん", sys_prompt)
+            self.assertNotIn("你是hololive白上吹雪", sys_prompt)
+            self.assertNotIn("KONKON好狐", sys_prompt)
+            self.assertIn("吹雪", sys_prompt)
+
+    async def test_mio_memory_import_and_isolation(self):
+        from .server import make_app
+        req = SimpleNamespace(headers={"x-deepseek-key": "test"})
+        with patch.object(httpx.AsyncClient, "post", return_value=result("大神澪擅长做味噌汤和塔罗牌占卜")) as api:
+            draft = await memory_import(MemoryImport(messages=["澪很会做饭"], target="mio", character="mio"), req)
+            sys_prompt = api.call_args.kwargs["json"]["messages"][0]["content"]
+            self.assertIn("大神澪", sys_prompt)
+            self.assertNotIn("白上吹雪", sys_prompt)
+            self.assertEqual(draft, {"draft": "大神澪擅长做味噌汤和塔罗牌占卜"})
+
+        transport = httpx.ASGITransport(app=make_app(chat_only=True))
+        async with httpx.AsyncClient(transport=transport, base_url="http://127.0.0.1") as client:
+            mio_saved = await client.post("/chat/memory/confirm", json={"text": draft["draft"], "target": "mio", "character": "mio"})
+            self.assertEqual(mio_saved.status_code, 200)
+            self.assertTrue(mio_saved.json()["conv_id"].startswith("mio_"))
+
+            fbk_saved = await client.post("/chat/memory/confirm", json={"text": "白上吹雪喜欢激辛和玉米", "target": "fubuki", "character": "fubuki"})
+            self.assertEqual(fbk_saved.status_code, 200)
+            self.assertTrue(fbk_saved.json()["conv_id"].startswith("fubuki_"))
+
+            user_saved = await client.post("/chat/memory/confirm", json={"text": "用户晚上喜欢喝热茶", "target": "user", "character": "mio"})
+            self.assertEqual(user_saved.status_code, 200)
+            self.assertTrue(user_saved.json()["conv_id"].startswith("import_"))
+
+            # Auto-summary isolation by conversation prefix
+            memory_store.add_memory("c_mio_demo1", "和澪聊了占卜", 20)
+            memory_store.add_memory("c_demo1", "和吹雪聊了游戏", 20)
+
+            mio_block = memory_store.memory_prompt_block(character="mio")
+            self.assertIn("[关于大神澪] 大神澪擅长做味噌汤和塔罗牌占卜", mio_block)
+            self.assertIn("用户晚上喜欢喝热茶", mio_block)
+            self.assertIn("和澪聊了占卜", mio_block)
+            self.assertNotIn("白上吹雪喜欢激辛和玉米", mio_block)
+            self.assertNotIn("和吹雪聊了游戏", mio_block)
+
+            fbk_block = memory_store.memory_prompt_block(character="fubuki")
+            self.assertIn("[关于白上吹雪] 白上吹雪喜欢激辛和玉米", fbk_block)
+            self.assertIn("用户晚上喜欢喝热茶", fbk_block)
+            self.assertIn("和吹雪聊了游戏", fbk_block)
+            self.assertNotIn("大神澪擅长做味噌汤和塔罗牌占卜", fbk_block)
+            self.assertNotIn("和澪聊了占卜", fbk_block)
+
+            mio_list = (await client.get("/chat/memory?character=mio")).json()["items"]
+            mio_ids = [m["conv_id"] for m in mio_list]
+            self.assertTrue(any(c.startswith("mio_") for c in mio_ids))
+            self.assertTrue(any(c.startswith("import_") for c in mio_ids))
+            self.assertFalse(any(c.startswith("fubuki_") for c in mio_ids))
+
+    async def test_history_character_isolation(self):
+        from . import history_store
+        from .server import make_app
+        root = Path(self.enterContext(TemporaryDirectory()))
+        self.enterContext(patch.object(history_store, "STORE_PATH", root / "history.json"))
+        self.enterContext(patch.object(history_store, "_LEGACY_PATH", root / "old_history.json"))
+
+        transport = httpx.ASGITransport(app=make_app(chat_only=True))
+        async with httpx.AsyncClient(transport=transport, base_url="http://127.0.0.1") as client:
+            # Legacy record without explicit character belongs to fubuki
+            history_store.save_conversation("c_legacy1", [{"role": "user", "text": "旧吹雪对话"}])
+            r_fbk = await client.put("/chat/history/c_fbk1", json={"character": "fubuki", "messages": [{"role": "user", "text": "KONKON"}]})
+            r_mio = await client.put("/chat/history/c_mio_1", json={"character": "mio", "messages": [{"role": "user", "text": "こんばんみぉーん"}]})
+            self.assertEqual(r_fbk.status_code, 200)
+            self.assertEqual(r_mio.status_code, 200)
+
+            fbk_items = (await client.get("/chat/history?character=fubuki")).json()["items"]
+            mio_items = (await client.get("/chat/history?character=mio")).json()["items"]
+            all_items = (await client.get("/chat/history")).json()["items"]
+
+            self.assertEqual({x["id"] for x in fbk_items}, {"c_legacy1", "c_fbk1"})
+            self.assertEqual({x["id"] for x in mio_items}, {"c_mio_1"})
+            self.assertEqual(len(all_items), 3)
+
+            # Deleting Mio conversation does not affect Fubuki
+            await client.delete("/chat/history/c_mio_1")
+            self.assertEqual((await client.get("/chat/history?character=mio")).json()["items"], [])
+            self.assertEqual(len((await client.get("/chat/history?character=fubuki")).json()["items"]), 2)
+
+    async def test_spoken_strips_symbols_and_zero_width(self):
+        from .chat import spoken
+
+        self.assertEqual(spoken("♪コンコン！\u200b"), "コンコン！")
+        self.assertEqual(spoken("「♫おはよう*#`」"), "おはよう")
+        self.assertEqual(spoken("Hello world"), "")
+        self.assertEqual(spoken("[tag]コンコン"), "")
+
+    async def test_dynamic_third_character_isolation(self):
+        from . import characters, history_store
+        from .characters import CharacterSpec
+        from .server import make_app
+
+        root = Path(self.enterContext(TemporaryDirectory()))
+        self.enterContext(patch.object(history_store, "STORE_PATH", root / "history.json"))
+        self.enterContext(patch.object(history_store, "_LEGACY_PATH", root / "old_history.json"))
+
+        sora_spec = CharacterSpec(
+            id="sora",
+            name="时乃空",
+            speaker="时乃空",
+            prompt_zh="你是hololive时乃空。",
+            prompt_zh_ja='你是hololive时乃空。输出JSON:{"zh":"中文","ja":"日本語"}',
+            summary_prompt="总结与时乃空的对话。",
+            import_user_prompt="更新时乃空对用户的了解。",
+            import_char_prompt="更新关于时乃空的记忆。",
+            member_notes=((("白上吹雪", "吹雪"), "白上吹雪→叫吹雪酱"),),
+            outfits={"00001_001": "默认"},
+            voice_config=root / "config_sora.yaml",
+            voice_model=root / "model.safetensors",
+            voice_reference=root / "ref.wav",
+            voice_adapter="sora_test",
+        )
+        with patch.dict(characters.CHARACTERS, {"sora": sora_spec}):
+            transport = httpx.ASGITransport(app=make_app(chat_only=True))
+            async with httpx.AsyncClient(transport=transport, base_url="http://127.0.0.1") as client:
+                saved = await client.post(
+                    "/chat/memory/confirm",
+                    json={"text": "时乃空喜欢唱歌和布丁", "target": "character", "character": "sora"},
+                )
+                self.assertEqual(saved.status_code, 200)
+                self.assertTrue(saved.json()["conv_id"].startswith("sora_"))
+
+                memory_store.add_memory("c_sora_1", "和空酱聊了演唱会", 20)
+                memory_store.add_memory("import_u1", "用户喜欢草莓蛋糕", 0)
+                memory_store.add_memory("mio_lore1", "大神澪擅长占卜", 0)
+
+                block = memory_store.memory_prompt_block(character="sora")
+                self.assertIn("[关于时乃空] 时乃空喜欢唱歌和布丁", block)
+                self.assertIn("和空酱聊了演唱会", block)
+                self.assertIn("用户喜欢草莓蛋糕", block)
+                self.assertNotIn("大神澪擅长占卜", block)
+
+                r_sora = await client.put(
+                    "/chat/history/c_sora_1",
+                    json={"character": "sora", "messages": [{"role": "user", "text": "こんそらー！"}]},
+                )
+                self.assertEqual(r_sora.status_code, 200)
+                sora_items = (await client.get("/chat/history?character=sora")).json()["items"]
+                self.assertEqual([x["id"] for x in sora_items], ["c_sora_1"])
+                self.assertEqual((await client.get("/chat/history?character=fubuki")).json()["items"], [])
+
+                with patch.object(
+                    httpx.AsyncClient,
+                    "post",
+                    return_value=result('{"zh":"こんそらー！","ja":"こんそらー！"}'),
+                ) as api:
+                    res = await send(
+                        Chat(character="sora", language="zh_ja", messages=["白上吹雪来找你了吗？"]),
+                        SimpleNamespace(headers={"x-deepseek-key": "test"}),
+                    )
+                    self.assertEqual(res["reply"], "こんそらー！")
+                    sys_prompt = api.call_args.kwargs["json"]["messages"][0]["content"]
+                    self.assertIn("时乃空", sys_prompt)
+                    self.assertIn("[关于时乃空] 时乃空喜欢唱歌和布丁", sys_prompt)
+                    self.assertNotIn("大神澪擅长占卜", sys_prompt)
+
+    def test_monitor_stages_panel_accepts_rust_keys(self):
+        import importlib.util
+        import sys
+        from unittest.mock import MagicMock
+
+        if importlib.util.find_spec("rich") is None or importlib.util.find_spec("psutil") is None:
+            # Verify STAGES definition directly when rich/psutil live in the separate TUI venv.
+            from pathlib import Path
+            source = Path(__file__).with_name("monitor.py").read_text(encoding="utf-8")
+            self.assertIn('("sample", "sample_rf")', source)
+            self.assertIn('("decode", "decode_latent")', source)
+            self.assertIn('"rust_server_pid"', source)
+            return
+
+        from . import monitor
+
+        panel = monitor.build_stages_panel({
+            "recent": [{"stages_ms": {"predict_duration": 12.0, "sample": 80.0, "decode": 20.0}}]
+        })
+        self.assertIsNotNone(panel)
+
+    def test_mio_css_tokens_have_no_blue_residue(self):
+        import re
+
+        web = Path(__file__).with_name("web")
+        chat_css = (web / "chat.css").read_text(encoding="utf-8")
+        mio_css = (web / "theme" / "characters" / "mio" / "theme.css").read_text(encoding="utf-8")
+
+        root_match = re.search(r":root\s*\{([^}]*)\}", chat_css)
+        mio_match = re.search(r':root\[data-character="mio"\]\s*\{([^}]*)\}', mio_css)
+        self.assertIsNotNone(root_match)
+        self.assertIsNotNone(mio_match)
+
+        root_vars = set(re.findall(r"(--[a-z0-9-]+)\s*:", root_match.group(1)))
+        mio_vars = set(re.findall(r"(--[a-z0-9-]+)\s*:", mio_match.group(1)))
+        missing = root_vars - mio_vars
+        self.assertEqual(missing, set(), f"Missing Mio token overrides: {sorted(missing)}")
+
+        def check_not_blue(r: int, g: int, b: int, label: str):
+            # Allow warm tones and neutral greys; flag blue-dominant hues.
+            self.assertLessEqual(b, max(r, g) + 10, f"Blue residue {label} in Mio :root tokens")
+
+        mio_block = mio_match.group(1)
+        self.assertNotIn("var(--level", root_match.group(1), "chat.css :root must not reference element-level var(--level")
+        self.assertNotIn("var(--level", mio_block, "mio/theme.css :root must not reference element-level var(--level")
+        for hx in re.findall(r"#([0-9a-fA-F]{6})\b", mio_block):
+            r, g, b = int(hx[0:2], 16), int(hx[2:4], 16), int(hx[4:6], 16)
+            check_not_blue(r, g, b, f"#{hx}")
+        for r_s, g_s, b_s in re.findall(r"rgba?\(\s*(\d+)\s*,\s*(\d+)\s*,\s*(\d+)", mio_block):
+            check_not_blue(int(r_s), int(g_s), int(b_s), f"rgb({r_s},{g_s},{b_s})")
+
+        for legacy_blue in ("#1d95ca", "#1682b6", "#cbe4f5", "#bce4f8", "#e4edf7", "#f4fbff"):
+            self.assertNotIn(legacy_blue, chat_css[chat_css.index("}"):], f"Hardcoded {legacy_blue} remains in chat.css")
+
+    def test_character_greetings_match_frontend_registry(self):
+        from .characters import CHARACTERS
+
+        registry_path = Path(__file__).with_name("web") / "theme" / "characters" / "registry.js"
+        registry_js = registry_path.read_text(encoding="utf-8")
+        for char_id, spec in CHARACTERS.items():
+            if spec.greeting_ja:
+                self.assertIn(
+                    spec.greeting_ja,
+                    registry_js,
+                    f"{char_id}.greeting_ja missing from registry.js",
+                )
+            for line in spec.welcome_back_ja:
+                self.assertIn(
+                    line,
+                    registry_js,
+                    f"{char_id}.welcome_back_ja line missing from registry.js: {line!r}",
+                )
+
+    def test_binder_tabs_merged_dialog_button(self):
+        import re
+
+        web = Path(__file__).with_name("web")
+        chat_html = (web / "chat.html").read_text(encoding="utf-8")
+        chat_css = (web / "chat.css").read_text(encoding="utf-8")
+
+        tabs_match = re.search(r'<nav class="binder-tabs"[^>]*>(.*?)</nav>', chat_html, re.S)
+        self.assertIsNotNone(tabs_match)
+        tabs_html = tabs_match.group(1)
+        buttons = re.findall(r"<button\b[^>]*>.*?</button>", tabs_html, re.S)
+        self.assertEqual(len(buttons), 5, f"Expected 5 buttons in .binder-tabs, got {len(buttons)}")
+        self.assertNotIn('<span class="binder-tab', tabs_html)
+        self.assertIn('id="clear"', buttons[0])
+        self.assertIn('class="binder-tab active"', buttons[0])
+        self.assertIn('<span class="tab-label-default">对话</span>', buttons[0])
+        self.assertIn('<span class="tab-label-hover" aria-hidden="true">新对话</span>', buttons[0])
+        other_labels = [m.strip() for m in re.findall(r"<button\b[^>]*>(.*?)</button>", "\n".join(buttons[1:]), re.S)]
+        self.assertEqual(other_labels, ["历史", "角色", "音乐", "设置"])
+
+        self.assertIn('<option value="24" selected>', chat_html)
+
+        active_rule = re.search(r"\.binder-tab\.active\s*\{([^}]*)\}", chat_css)
+        self.assertIsNotNone(active_rule)
+        self.assertNotIn("cursor: default", active_rule.group(1))
+        self.assertIn("#clear:hover:not(:disabled) > .tab-label-hover", chat_css)
+
+        ui_sfx = (web / "ui_sfx.js").read_text(encoding="utf-8")
+        self.assertIn(".binder-tabs button.binder-tab", ui_sfx)
+        self.assertIn("pointerover", ui_sfx)
+        self.assertIn("play('slider')", ui_sfx)
+        self.assertIn("tab.contains(e.relatedTarget)", ui_sfx)
+        self.assertIn("ctx.state !== 'running'", ui_sfx)
+        self.assertIn("button,a,summary", ui_sfx)
+        self.assertIn("select,option", ui_sfx)
+        self.assertIn("validSelectTarget", ui_sfx)
+        self.assertIn("playSelectTap", ui_sfx)
+        self.assertIn("selectPointerDownAt", ui_sfx)

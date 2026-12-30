@@ -51,7 +51,9 @@
       if (!ctx) return;
       const at = performance.now();
       const buffer = await sounds.get(name);
-      if (!buffer || !volume || performance.now()-at > 350 || ctx.state==='closed') return;
+      if (!buffer || !volume || performance.now()-at > 350 || !ctx || ctx.state==='closed') return;
+      if (ctx.state === 'suspended') await ctx.resume().catch(()=>{});
+      if (!ctx || ctx.state !== 'running' || performance.now()-at > 350) return;
       const src = ctx.createBufferSource();
       src.buffer = buffer;
       src.connect(master);
@@ -81,24 +83,58 @@
       if(dialog.open)play(history?'binder':'dialog_open');
     }).observe(dialog,{attributes:true,attributeFilter:['open']});
   }
+  let selectPointerDownAt = -Infinity, lastSelectTapAt = -Infinity;
+  function playSelectTap() {
+    const now = performance.now();
+    if (now - lastSelectTapAt < 60) return;
+    lastSelectTapAt = now;
+    play('tap');
+  }
+  function validSelectTarget(target) {
+    const node = target?.closest?.('select,option');
+    if (!node || node.disabled || node.hidden) return null;
+    const sel = node.tagName === 'SELECT' ? node : node.closest('select');
+    return (!sel || sel.disabled || sel.hidden) ? null : node;
+  }
+  document.addEventListener('pointerdown', e => {
+    if (e.button !== 0 || !validSelectTarget(e.target)) return;
+    selectPointerDownAt = performance.now();
+    playSelectTap();
+  }, true);
   document.addEventListener('click',e=>{
-    const b=e.target.closest?.('button,a');
-    if(!b || b.disabled || b.hidden || b.matches('.dlg-close,#settings,#historyBtn,#historyClose,#apply,#send,#start,#stop,.hist-open'))return;
+    if(validSelectTarget(e.target)){
+      if(performance.now()-selectPointerDownAt>=400)playSelectTap();
+      return;
+    }
+    const b=e.target.closest?.('button,a,summary');
+    if(!b || b.disabled || b.hidden || b.matches('.dlg-close,#settings,#historyBtn,#historyClose,#characterBtn,#characterApply,#characterCancel,#apply,#send,#start,#stop,.hist-open'))return;
     if(b.matches('#clear'))play('binder');
     else if(b.matches('#forget,#release,.hist-del'))play('back');
     else play('tap');
   },true);
   document.addEventListener('change',e=>{
-    if(e.target.matches('select,input[type=checkbox],input[type=radio]'))play('tap');
+    if(e.target.matches('input[type=checkbox],input[type=radio]'))play('tap');
+    else if(e.target.matches('select')&&performance.now()-selectPointerDownAt>=400)playSelectTap();
   },true);
   document.addEventListener('input',e=>{
     if(!e.target.matches('input[type=range]'))return;
     if(e.target===slider){
       setVolume(slider.value);
-      try{localStorage.setItem(key,String(volume))}catch{}
     }
     const now=performance.now();
     if(now-lastTick>=65){lastTick=now;play('slider')}
+  });
+  let lastHoverAt = -Infinity;
+  document.addEventListener('pointerover', e => {
+    if (e.pointerType && e.pointerType !== 'mouse' && e.pointerType !== 'pen') return;
+    const tab = e.target.closest?.('.binder-tabs button.binder-tab');
+    if (!tab || tab.disabled || tab.hidden || tab.contains(e.relatedTarget)) return;
+    if (document.querySelector('main.booting, dialog[open]')) return;
+    const now = performance.now();
+    if (now - lastHoverAt >= 55) {
+      lastHoverAt = now;
+      play('slider');
+    }
   });
   window.addEventListener('avatar-touched',()=>play('tap'));
   window.uiSfx={

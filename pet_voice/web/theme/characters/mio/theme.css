@@ -1,0 +1,927 @@
+/* Character-specific preview palettes & Ookami Mio (00014) hololive Dreams visual theme.
+ * Shared layout/wipe styles live in ../base.css.
+ * All Mio overrides are scoped under :root[data-character="mio"] to keep Fubuki unchanged.
+ */
+
+/* Base surface matches previous preview character so waves always sweep left -> right */
+#characterDialog[data-prev-preview="fubuki"] {
+  background: linear-gradient(#f2f5f9df, #eaf2f8f2), url('/theme/game/pattern_common.png') center / 224px, #abb3d0;
+}
+#characterDialog[data-prev-preview="mio"] {
+  background: linear-gradient(rgba(255, 249, 242, 0.92), rgba(252, 240, 232, 0.96)), url('/theme/game/pattern_common.png') center / 224px, #f6dfd6;
+}
+#characterDialog[data-preview="fubuki"]::before {
+  background: linear-gradient(#f2f5f9df, #eaf2f8f2), url('/theme/game/pattern_common.png') center / 224px, #abb3d0;
+}
+#characterDialog[data-preview="mio"]::before {
+  background: linear-gradient(rgba(255, 249, 242, 0.92), rgba(252, 240, 232, 0.96)), url('/theme/game/pattern_common.png') center / 224px, #f6dfd6;
+}
+#characterDialog[data-prev-preview="fubuki"] .dlg-wave::before {
+  background: linear-gradient(115deg, rgba(56, 186, 234, 0.84), rgba(114, 214, 246, 0.68)), url('/theme/game/pattern_common.png') center / 130px, #4ebde6;
+}
+#characterDialog[data-prev-preview="mio"] .dlg-wave::before {
+  background: linear-gradient(115deg, rgba(220, 68, 74, 0.92), rgba(244, 124, 104, 0.8)), url('/theme/game/pattern_common.png') center / 130px, #de4e52;
+}
+#characterDialog[data-preview="fubuki"] .dlg-wave::after {
+  background: linear-gradient(115deg, rgba(56, 186, 234, 0.84), rgba(114, 214, 246, 0.68)), url('/theme/game/pattern_common.png') center / 130px, #4ebde6;
+}
+#characterDialog[data-preview="mio"] .dlg-wave::after {
+  background: linear-gradient(115deg, rgba(220, 68, 74, 0.92), rgba(244, 124, 104, 0.8)), url('/theme/game/pattern_common.png') center / 130px, #de4e52;
+}
+
+/* Preview-synced footer & close buttons */
+#characterDialog[data-preview="fubuki"] .dlg-close {
+  color: #1d95ca;
+  border-color: #25aae0;
+  background: #ffffff;
+}
+#characterDialog[data-preview="mio"] .dlg-close {
+  color: #c4303a;
+  border-color: #e0484d;
+  background: #fffaf6;
+}
+#characterDialog[data-preview="fubuki"] #characterCancel {
+  color: #1d95ca;
+  border-color: rgba(37, 170, 224, 0.42);
+  background: #f4fbff;
+}
+#characterDialog[data-preview="mio"] #characterCancel {
+  color: #b8333c;
+  border-color: rgba(224, 72, 77, 0.38);
+  background: #fff8f4;
+}
+#characterDialog[data-preview="fubuki"] .dlg-foot {
+  background: rgba(255, 255, 255, 0.9);
+  border-top-color: rgba(168, 212, 238, 0.55);
+}
+#characterDialog[data-preview="mio"] .dlg-foot {
+  background: rgba(255, 251, 246, 0.94);
+  border-top-color: rgba(232, 198, 184, 0.65);
+}
+#characterDialog[data-prev-preview="fubuki"] #characterApply {
+  background: linear-gradient(120deg, rgba(46, 182, 232, 0.9), rgba(34, 158, 218, 0.92)), url('/theme/game/pattern_common.png') center / 128px, #2aa6dc;
+}
+#characterDialog[data-prev-preview="mio"] #characterApply {
+  background: linear-gradient(120deg, rgba(236, 86, 82, 0.92), rgba(200, 50, 59, 0.92)), url('/theme/game/pattern_common.png') center / 128px, #d63f48;
+}
+#characterDialog[data-preview="fubuki"] #characterApply::after {
+  background: linear-gradient(120deg, rgba(46, 182, 232, 0.9), rgba(34, 158, 218, 0.92)), url('/theme/game/pattern_common.png') center / 128px, #2aa6dc;
+}
+#characterDialog[data-preview="mio"] #characterApply::after {
+  background: linear-gradient(120deg, rgba(236, 86, 82, 0.92), rgba(200, 50, 59, 0.92)), url('/theme/game/pattern_common.png') center / 128px, #d63f48;
+}
+
+.char-card.is-selected[data-char-id="fubuki"] {
+  border-color: #25aae0;
+  box-shadow:
+    0 0 0 3px rgba(37, 170, 224, 0.24),
+    0 12px 26px rgba(37, 130, 190, 0.22);
+}
+.char-card[data-char-id="fubuki"] .char-badge {
+  background: linear-gradient(125deg, #25aae0 0%, #3d8fd6 100%);
+  box-shadow: 0 3px 10px rgba(20, 72, 128, 0.28);
+}
+.char-card[data-char-id="fubuki"] .char-group {
+  color: #1d95ca;
+  background: #eaf7ff;
+}
+.char-card.is-selected[data-char-id="mio"] {
+  border-color: #e0484d;
+  box-shadow:
+    0 0 0 2.5px #f4b83f,
+    0 12px 26px rgba(176, 48, 54, 0.24);
+}
+.char-card[data-char-id="mio"] .char-badge {
+  background: linear-gradient(125deg, #e0484d 0%, #c8323b 100%);
+  box-shadow: 0 3px 10px rgba(138, 30, 38, 0.3);
+}
+.char-card[data-char-id="mio"] .char-group {
+  color: #c8323b;
+  background: #ffecea;
+}
+
+/* =========================================================
+ * Ookami Mio (00014) Theme Overrides
+ * Palette: Shrine Crimson-Coral / Honey Gold / Plum Ink / Warm Ivory
+ * ========================================================= */
+:root[data-character="mio"] {
+  --ink: #4b3847;
+  --ink-deep: #2f2230;
+  --ink-soft: #856d7c;
+  --slate: #5c4358;
+  --cyan: #e0484d;
+  --cyan-bright: #f26b62;
+  --cyan-deep: #c4303a;
+  --sky-soft: #ffd9d2;
+  --tab-active-a: #7a5875;
+  --tab-active-b: #5a3f59;
+  --tab-idle-a: #f7aba0;
+  --tab-idle-b: #ea7c73;
+  --shadow: rgba(98, 42, 48, 0.2);
+  --shadow-soft: rgba(98, 42, 48, 0.12);
+  --danger: #d6334c;
+  --dream-blue: #e0484d;
+  --dream-blue-deep: #c4303a;
+  --dream-lilac: #6e506b;
+  --dream-ink: #4b3847;
+  --dream-line: rgba(212, 138, 128, 0.45);
+  --game-blue: #e0484d;
+  --game-blue-deep: #c4303a;
+  --game-purple: #6e506b;
+  --game-ink: #4b3847;
+  --sub: #7a6370;
+  --wave-active: #ffd56b;
+  --wave-idle: #e7c2bc;
+  --accent-strong: #b82934;
+  --accent-outline: #e0484d;
+  --accent-grad: linear-gradient(125deg, #e85552 0%, #c8323b 100%);
+  --accent-grad-hover: linear-gradient(125deg, #f06560 0%, #d43b44 100%);
+  --slider-fill-start: #e0484d;
+  --slider-fill-end: #f4b83f;
+  --slider-track-bg: #f0dfd8;
+  --slider-thumb-shadow: rgba(182, 46, 52, 0.28);
+  --focus-ring: rgba(224, 72, 77, 0.22);
+  --pulse-ring-start: rgba(224, 72, 77, 0.40);
+  --pulse-ring-end: rgba(224, 72, 77, 0);
+  --pulse-shadow-a: rgba(176, 46, 54, 0.24);
+  --pulse-shadow-b: rgba(212, 72, 68, 0.32);
+  --speak-hover-border: #e86b64;
+  --speak-hover-ring: rgba(244, 184, 63, 0.30);
+  --speak-hover-glow: rgba(186, 52, 58, 0.20);
+  --speak-load-border: #ec6e66;
+  --speak-load-ring: rgba(236, 110, 102, 0.32);
+  --speak-play-border: #d94148;
+  --speak-play-ring: rgba(224, 72, 77, 0.36);
+  --speak-pause-border: #b86b77;
+  --speak-pause-ring: rgba(184, 107, 119, 0.28);
+  --surface-tint: #fffaf7;
+  --surface-tint-alt: #fffdfb;
+  --surface-tint-lib: #faf3ee;
+  --surface-tint-hover: #ffece6;
+  --surface-tint-active: #fff0ec;
+  --surface-pill-soft: #fff1ed;
+  --surface-pill-hover: #ffe6e0;
+  --border-subtle: #efe0d8;
+  --border-dashed: #e8cfc4;
+  --border-tint: #efd8ce;
+  --border-input: #ecd0c4;
+  --border-control: #ead0c6;
+  --border-control-hover: #e46c66;
+  --border-active: #e0484d;
+  --border-accent: rgba(224, 72, 77, 0.42);
+  --border-accent-soft: rgba(224, 72, 77, 0.34);
+  --ink-title: #2f2230;
+  --ink-row: #3a2837;
+  --ink-muted: #7d6472;
+  --ink-caption: #856d7c;
+  --ink-grip: #c49a94;
+  --placeholder-ink: #9e848d;
+  --disabled-bg: #dfc9c3;
+  --badge-neutral-bg: #f5ebe6;
+  --tag-builtin-ink: #b8333c;
+  --tag-builtin-bg: #fff0ec;
+  --tag-builtin-border: #f2c4bc;
+  --tag-user-ink: #8c5212;
+  --tag-user-bg: #fff4dc;
+  --tag-user-border: #efd08e;
+  --bar-inset-ring: rgba(232, 188, 176, 0.45);
+  --section-title-ink: #5c4358;
+  --section-icon-color: #d9464c;
+}
+
+/* --- Chat Main Background & Boot Screen --- */
+:root[data-character="mio"] body {
+  background: #f6e7df;
+}
+
+:root[data-character="mio"] main {
+  background:
+    linear-gradient(90deg, rgba(132, 42, 48, 0.08), rgba(255, 250, 240, 0) 44%, rgba(92, 58, 72, 0.12)),
+    linear-gradient(180deg, rgba(120, 42, 38, 0.08), rgba(255, 255, 255, 0) 38%, rgba(68, 34, 40, 0.2)),
+    url('/theme/characters/mio/mio_room.jpg') center / cover no-repeat;
+}
+
+:root[data-character="mio"] #stage::after {
+  background: linear-gradient(180deg, transparent, rgba(72, 36, 40, 0.26));
+}
+
+:root[data-character="mio"] #bootScreen {
+  background: #fff6ee;
+  color: #2f2230;
+}
+
+:root[data-character="mio"] #bootScreen::before {
+  background: url('/theme/characters/mio/mio_card.jpg') center center / cover no-repeat;
+  opacity: 0.34;
+}
+
+:root[data-character="mio"] #bootScreen::after {
+  background: radial-gradient(circle at 50% 42%, rgba(255, 251, 245, 0.82) 0%, rgba(255, 240, 232, 0.88) 68%, rgba(248, 232, 222, 0.92) 100%);
+}
+
+:root[data-character="mio"] .boot-tag {
+  border-color: #fff;
+  box-shadow: 0 6px 20px rgba(128, 42, 48, 0.14), 0 0 0 1.5px rgba(244, 184, 63, 0.56) inset;
+  color: #5a3f59;
+}
+
+:root[data-character="mio"] #bootScreen .typing i {
+  background: #e0484d;
+}
+
+/* --- Top-left Curved Nameplate & Bottom-left Wardrobe Pill --- */
+:root[data-character="mio"] .game-header {
+  background: linear-gradient(125deg, #d83e46 0%, #ed635b 58%, #f68878 100%);
+  box-shadow:
+    0 8px 22px rgba(154, 42, 48, 0.26),
+    inset 0 -3px 0 rgba(255, 232, 180, 0.44);
+}
+
+:root[data-character="mio"] .game-emblem {
+  border: 2px solid rgba(255, 240, 200, 0.92);
+  box-shadow: 0 4px 10px rgba(120, 28, 34, 0.24);
+}
+
+:root[data-character="mio"] .game-title {
+  text-shadow: 0 1px 4px rgba(112, 22, 30, 0.36);
+}
+
+:root[data-character="mio"] .wardrobe {
+  background: rgba(255, 250, 244, 0.95);
+  box-shadow: 0 6px 18px rgba(96, 40, 46, 0.2);
+}
+
+:root[data-character="mio"] .wardrobe:hover,
+:root[data-character="mio"] .wardrobe:focus-within {
+  border-color: #f26b62;
+  box-shadow: 0 8px 22px rgba(224, 72, 77, 0.24), 0 4px 12px rgba(96, 40, 46, 0.16);
+}
+
+:root[data-character="mio"] .wardrobe-tag {
+  background: linear-gradient(135deg, #563e56, #725270);
+}
+
+:root[data-character="mio"] .wardrobe-arrow {
+  color: #e29b29;
+}
+
+:root[data-character="mio"] .zoom-badge {
+  color: #c4303a;
+  box-shadow: 0 4px 12px rgba(142, 42, 48, 0.22);
+}
+
+:root[data-character="mio"] .zoom-badge:hover {
+  border-color: #e0484d;
+}
+
+/* --- Right Frosted Warm-Ivory Memory Binder --- */
+:root[data-character="mio"] .binder-body {
+  background: rgba(255, 248, 240, 0.36);
+  border-color: rgba(255, 250, 244, 0.88);
+  box-shadow:
+    0 12px 28px rgba(78, 32, 38, 0.24),
+    inset 0 0 0 2px rgba(255, 232, 204, 0.36);
+}
+
+:root[data-character="mio"] .binder-spine {
+  background:
+    url('/theme/game/binder_rings.png') center / 100% 100%,
+    linear-gradient(90deg, #df625c, #f4a498);
+  box-shadow:
+    inset 4px 0 6px rgba(255, 242, 230, 0.45),
+    inset -4px 0 8px rgba(146, 42, 48, 0.22),
+    2px 0 8px rgba(96, 36, 42, 0.14);
+}
+
+:root[data-character="mio"] .binder-keychain::after {
+  border-color: #7c5c46;
+  background: radial-gradient(circle at 76% 50%, #fffaf0 1px, #8c6a52 2px, transparent 2.5px),
+              linear-gradient(#fff9ef, #dfbe98 44%, #b48964 75%, #e6caa8);
+  box-shadow: 0 1px 2px rgba(84, 38, 34, 0.34);
+}
+
+:root[data-character="mio"] .kc-strap {
+  filter: drop-shadow(0 6px 12px rgba(88, 36, 40, 0.24));
+}
+
+:root[data-character="mio"] .binder-ring {
+  background:
+    url('/theme/game/ring_gap.png') center / 6px 12px no-repeat,
+    url('/theme/game/ring_gloss.png') center / 100% 100% no-repeat,
+    linear-gradient(#d48a58, #ffe0a8 38%, #e2a46f 85%, #b86f4c);
+  box-shadow: 0 2px 4px rgba(84, 34, 38, 0.32);
+}
+
+:root[data-character="mio"] .binder-content {
+  border-color: rgba(255, 250, 244, 0.9);
+  background: linear-gradient(125deg, rgba(255, 251, 245, 0.66), rgba(255, 244, 238, 0.7) 64%, rgba(255, 238, 224, 0.76));
+  box-shadow: 0 2px 8px rgba(96, 40, 48, 0.12);
+}
+
+:root[data-character="mio"] .binder-content > header {
+  background:
+    url('/theme/game/binder_divider.png') center bottom / 94% 2px no-repeat,
+    linear-gradient(180deg, rgba(255, 251, 246, 0.86) 0%, rgba(255, 244, 236, 0.48) 100%);
+  border-bottom-color: rgba(255, 240, 228, 0.86);
+}
+
+:root[data-character="mio"] .binder-heading {
+  background:
+    linear-gradient(125deg, rgba(226, 76, 82, 0.92) 0%, rgba(242, 118, 102, 0.88) 100%),
+    url('/theme/game/pattern_common.png') center / 96px;
+  box-shadow:
+    0 0 0 1.5px rgba(244, 184, 63, 0.36),
+    0 3px 10px rgba(176, 52, 56, 0.2),
+    inset 0 1px 0 rgba(255, 255, 255, 0.56);
+  text-shadow: 0 1px 3px rgba(132, 26, 34, 0.42);
+}
+
+/* Folder tabs */
+:root[data-character="mio"] .binder-tab {
+  color: #ffffff;
+  text-shadow: 0 1px 2px rgba(136, 44, 48, 0.52);
+  background:
+    linear-gradient(180deg, rgba(255, 255, 255, 0.26) 0%, rgba(255, 255, 255, 0) 46%),
+    linear-gradient(180deg, #f6afa4 0%, #e57a71 100%);
+  box-shadow:
+    inset 0 1.5px 0 rgba(255, 246, 238, 0.72),
+    inset 0 -3px 6px rgba(154, 52, 52, 0.16),
+    0 -1px 4px rgba(102, 42, 46, 0.12);
+}
+
+:root[data-character="mio"] button.binder-tab:hover:not(:disabled),
+:root[data-character="mio"] button.binder-tab:focus-visible {
+  box-shadow:
+    inset 0 1.5px 0 rgba(255, 252, 245, 0.9),
+    inset 0 -2px 5px rgba(154, 52, 52, 0.1),
+    0 -6px 14px rgba(164, 56, 58, 0.28);
+}
+
+:root[data-character="mio"] .binder-tab.active {
+  background:
+    linear-gradient(180deg, rgba(255, 255, 255, 0.18) 0%, rgba(255, 255, 255, 0) 42%),
+    linear-gradient(130deg, #745371 0%, #523b54 100%);
+  box-shadow:
+    inset 0 1.5px 0 rgba(255, 230, 190, 0.52),
+    inset 0 -3px 6px rgba(42, 26, 46, 0.24),
+    0 -2px 10px rgba(96, 46, 76, 0.28);
+  text-shadow: 0 1px 2px rgba(32, 18, 36, 0.42);
+}
+
+/* --- Chat Log & Bubbles --- */
+:root[data-character="mio"] #log {
+  scrollbar-color: #c8837e rgba(255, 246, 238, 0.7);
+}
+
+:root[data-character="mio"] #log article.pet > div {
+  color: #463544;
+  background: rgba(255, 252, 247, 0.95);
+  border-color: rgba(236, 196, 182, 0.72);
+  box-shadow: 0 3px 8px rgba(98, 46, 48, 0.12);
+}
+
+:root[data-character="mio"] #log article.pet > div.speakable::before {
+  color: #d6464c;
+}
+
+:root[data-character="mio"] #log article.pet > div.speakable:hover,
+:root[data-character="mio"] #log article.pet > div.speakable.is-playing {
+  border-color: #e86b64;
+  box-shadow: 0 0 0 2px rgba(244, 184, 63, 0.26), 0 4px 12px rgba(176, 52, 56, 0.16);
+}
+
+:root[data-character="mio"] #log article.user > div {
+  background: linear-gradient(125deg, #e85552 0%, #c8323b 100%);
+  text-shadow: 0 1px 2px rgba(112, 20, 28, 0.28);
+  box-shadow: 0 4px 12px rgba(182, 46, 52, 0.22);
+}
+
+:root[data-character="mio"] .typing i {
+  background: #e0484d;
+}
+
+/* --- Composer Bar & Primary Buttons --- */
+:root[data-character="mio"] .bar {
+  background: rgba(255, 252, 248, 0.94);
+  border-color: rgba(236, 202, 190, 0.85);
+}
+
+:root[data-character="mio"] .bar:focus-within {
+  border-color: #e0484d;
+  box-shadow: 0 0 0 3px rgba(224, 72, 77, 0.15);
+}
+
+:root[data-character="mio"] #message {
+  color: #362735;
+}
+
+:root[data-character="mio"] #message::placeholder {
+  color: #9e848d;
+}
+
+:root[data-character="mio"] #send,
+:root[data-character="mio"] .btn-primary {
+  background:
+    linear-gradient(120deg, rgba(236, 86, 82, 0.92), rgba(200, 50, 59, 0.92)),
+    url('/theme/game/pattern_common.png') center / 128px,
+    #d63f48;
+  box-shadow: 0 5px 14px rgba(176, 44, 52, 0.26);
+}
+
+:root[data-character="mio"] #send:hover:not(:disabled),
+:root[data-character="mio"] .btn-primary:hover:not(:disabled) {
+  filter: brightness(1.06);
+}
+
+:root[data-character="mio"] .btn-outline {
+  color: #b8333c;
+  border-color: rgba(224, 72, 77, 0.38);
+  background: #fff8f4;
+}
+
+:root[data-character="mio"] .btn-outline:hover:not(:disabled) {
+  background: #ffece8;
+  border-color: #e0484d;
+}
+
+/* --- Mini BGM Player --- */
+:root[data-character="mio"] .bgm-mini {
+  background: rgba(255, 252, 248, 0.94);
+  border-color: rgba(244, 212, 198, 0.92);
+  box-shadow: 0 3px 10px rgba(118, 46, 52, 0.12);
+}
+
+:root[data-character="mio"] .bgm-tag {
+  color: #c4303a;
+}
+
+:root[data-character="mio"] .bgm-ctl {
+  color: #d6454b;
+}
+
+:root[data-character="mio"] .bgm-ctl:hover:not(:disabled) {
+  background: #ffece8;
+}
+
+:root[data-character="mio"] .bgm-ctl.bgm-play {
+  background: #fff1ed;
+  color: #c4303a;
+}
+
+:root[data-character="mio"] .bgm-ctl.bgm-play[aria-pressed="true"],
+:root[data-character="mio"] .music-transport .bgm-ctl.bgm-play.is-playing {
+  background: linear-gradient(125deg, #e85552 0%, #c8323b 100%);
+  color: #ffffff;
+}
+
+:root[data-character="mio"] .bgm-vol-pop {
+  background: #fffaf5;
+  border-color: #f0cbc0;
+  box-shadow: 0 10px 26px rgba(98, 42, 48, 0.22);
+}
+
+/* --- Modals (Settings / History / Music / Character Select) --- */
+:root[data-character="mio"] dialog {
+  background:
+    linear-gradient(rgba(255, 249, 242, 0.92), rgba(252, 240, 232, 0.96)),
+    url('/theme/game/pattern_common.png') center / 224px,
+    #f6dfd6;
+  border-color: rgba(255, 252, 247, 0.96);
+  box-shadow: 0 22px 54px rgba(72, 28, 34, 0.34);
+  color: #4b3847;
+}
+
+:root[data-character="mio"] dialog::backdrop {
+  background: rgba(58, 30, 36, 0.36);
+}
+
+:root[data-character="mio"] .dlg-wave::before {
+  background:
+    linear-gradient(115deg, rgba(220, 68, 74, 0.92), rgba(244, 124, 104, 0.8)),
+    url('/theme/game/pattern_common.png') center / 130px,
+    #de4e52;
+}
+
+:root[data-character="mio"] .dlg-close {
+  color: #c4303a;
+  border-color: #e0484d;
+  background: #fffaf6;
+}
+
+:root[data-character="mio"] .dlg-close:hover {
+  background: #ffece8;
+}
+
+:root[data-character="mio"] .dlg-body {
+  scrollbar-color: #cf8a84 rgba(255, 246, 238, 0.72);
+}
+
+:root[data-character="mio"] .dlg-foot {
+  background: rgba(255, 251, 246, 0.94);
+  border-top-color: rgba(232, 198, 184, 0.65);
+}
+
+:root[data-character="mio"] .set-card {
+  background: rgba(255, 253, 250, 0.95);
+  border-color: rgba(255, 255, 255, 0.98);
+  box-shadow: 0 4px 14px rgba(112, 46, 52, 0.08);
+}
+
+:root[data-character="mio"] .option-title {
+  color: #5c4358;
+}
+
+:root[data-character="mio"] .option-title::before {
+  background: #d9464c;
+}
+
+:root[data-character="mio"] #info a,
+:root[data-character="mio"] .volume-row :is(#volumeVal, #uiVolumeVal, #musicVolumeVal),
+:root[data-character="mio"] #miniBgmVolumeVal {
+  color: #c4303a;
+}
+
+:root[data-character="mio"] .tools a,
+:root[data-character="mio"] .tools .tool-pill {
+  color: #c4303a;
+  border-color: rgba(224, 72, 77, 0.3);
+  background: #fff8f4;
+}
+
+:root[data-character="mio"] .tools a:hover,
+:root[data-character="mio"] .tools .tool-pill:hover:not(:disabled) {
+  background: #ffece8;
+  border-color: #e0484d;
+}
+
+:root[data-character="mio"] input[type="range"]::-webkit-slider-thumb {
+  border-color: #d9464c;
+  background: #ffffff;
+  box-shadow: 0 2px 6px rgba(164, 46, 52, 0.25);
+}
+
+:root[data-character="mio"] input[type="range"]::-moz-range-thumb {
+  border-color: #d9464c;
+  background: #ffffff;
+}
+
+:root[data-character="mio"] input[type="text"],
+:root[data-character="mio"] input[type="password"],
+:root[data-character="mio"] textarea,
+:root[data-character="mio"] select {
+  border-color: #ecd0c4;
+  background-color: #fffdfb;
+  color: #362735;
+}
+
+:root[data-character="mio"] input:focus-visible,
+:root[data-character="mio"] textarea:focus-visible,
+:root[data-character="mio"] select:focus-visible {
+  outline-color: #e0484d;
+  border-color: #e0484d;
+}
+
+:root[data-character="mio"] .key-badge.ok {
+  background: #e5f5ee;
+  color: #1f7a58;
+}
+
+:root[data-character="mio"] .import-target {
+  background: #fdf0eb;
+  border-color: #f0cfc4;
+}
+
+:root[data-character="mio"] .import-target button {
+  color: #7d4f58;
+}
+
+:root[data-character="mio"] .import-target button:hover:not(.active):not(:disabled) {
+  background: rgba(255, 255, 255, 0.76);
+}
+
+:root[data-character="mio"] .import-target button.active {
+  background: linear-gradient(125deg, #e85552 0%, #c8323b 100%);
+  color: #fff;
+  box-shadow: 0 2px 6px rgba(176, 44, 52, 0.24);
+}
+
+:root[data-character="mio"] #historyEmpty,
+:root[data-character="mio"] #memoryEmpty {
+  color: #7d626e;
+}
+
+:root[data-character="mio"] #historyEmpty::before,
+:root[data-character="mio"] #memoryEmpty::before {
+  background: linear-gradient(135deg, #f28a7c, #d9464c);
+}
+
+:root[data-character="mio"] .mem-tag.is-fubuki {
+  color: #fff;
+  background: linear-gradient(125deg, #e85552, #c8323b);
+}
+
+:root[data-character="mio"] .bgm-src-tag.is-builtin {
+  background: #ffece8;
+  color: #b8333c;
+}
+
+:root[data-character="mio"] .bgm-src-tag.is-custom {
+  color: #fff;
+  background: linear-gradient(125deg, #e85552, #c8323b);
+}
+
+:root[data-character="mio"] .bgm-track-row {
+  background: #fffdfb;
+  border-color: #f0d8ce;
+}
+
+:root[data-character="mio"] .bgm-track-row.is-library {
+  background: #fdf6f2;
+  border-color: #ecd4ca;
+}
+
+:root[data-character="mio"] .bgm-track-row.active,
+:root[data-character="mio"] .bgm-track-row.is-active,
+:root[data-character="mio"] .bgm-track-row.is-current {
+  background: #fff1ee;
+  border-color: #e0484d;
+  box-shadow: 0 2px 6px rgba(182, 52, 56, 0.14);
+}
+
+:root[data-character="mio"] .bgm-grip {
+  color: #c29590;
+}
+
+:root[data-character="mio"] .bgm-track-row.active .bgm-grip {
+  color: #dc6462;
+}
+
+:root[data-character="mio"] .bgm-track-row.is-dragover {
+  border-color: #e0484d;
+  background: #ffece8;
+}
+
+:root[data-character="mio"] .bgm-item-btn:hover {
+  color: #c4303a;
+}
+
+:root[data-character="mio"] .bgm-add-btn {
+  color: #c4303a;
+}
+
+:root[data-character="mio"] .bgm-add-btn:hover:not(:disabled) {
+  background: #ffece8;
+  border-color: #e0484d;
+  color: #a6242d;
+}
+
+:root[data-character="mio"] .hist-open.active {
+  border-color: #e0484d;
+  background: #fff1ee;
+}
+
+:root[data-character="mio"] .save-toast {
+  background:
+    linear-gradient(125deg, rgba(224, 72, 77, 0.96) 0%, rgba(196, 48, 58, 0.96) 100%),
+    url('/theme/game/pattern_common.png') center / 96px;
+  box-shadow:
+    0 0 0 1.5px rgba(244, 184, 63, 0.45),
+    0 8px 22px rgba(142, 34, 42, 0.3),
+    inset 0 1px 0 rgba(255, 255, 255, 0.4);
+  text-shadow: 0 1px 2px rgba(102, 20, 28, 0.36);
+}
+
+:root[data-character="mio"] .save-toast::before {
+  color: #c4303a;
+}
+
+/* Native select picker (options.css) */
+@supports (appearance: base-select) {
+  :root[data-character="mio"] select::picker-icon {
+    color: #d6454b;
+  }
+  :root[data-character="mio"] select::picker(select) {
+    background: #fffaf5;
+    border-color: #ffffff;
+    box-shadow: 0 8px 28px rgba(96, 36, 44, 0.24), 0 0 0 1px #f2c0b6;
+    scrollbar-color: #df8e88 transparent;
+  }
+  :root[data-character="mio"] select option {
+    background: #ffffff;
+    color: #4b3847;
+  }
+  :root[data-character="mio"] select option:checked {
+    background: linear-gradient(115deg, #de4a4fe6, #844e6ee0), url('/theme/game/pattern_common.png') center / 120px, #d9464c;
+    color: #ffffff;
+  }
+  :root[data-character="mio"] select option:hover:not(:checked) {
+    background: #ffece8;
+  }
+  :root[data-character="mio"] select option:focus-visible {
+    outline-color: #c4303a;
+  }
+}
+
+/* --- Compact / Narrow screen solid warm-ivory surfaces --- */
+@media (max-width: 680px) {
+  :root[data-character="mio"] .binder-body {
+    background: #fbece4;
+    border-color: #ffffff;
+    box-shadow: 0 12px 28px rgba(84, 34, 38, 0.22), inset 0 0 0 2px rgba(255, 255, 255, 0.72);
+  }
+  :root[data-character="mio"] .binder-content {
+    border-color: #ffffff;
+    background: linear-gradient(145deg, #fffaf4 0%, #fcf1ea 62%, #fff6ee 100%);
+  }
+  :root[data-character="mio"] .binder-content > header {
+    background:
+      url('/theme/game/binder_divider.png') center bottom / 94% 2px no-repeat,
+      linear-gradient(180deg, #ffffff 0%, #fff6ef 100%);
+    border-bottom-color: #f2ddd2;
+  }
+  :root[data-character="mio"] .binder-content > footer {
+    background: linear-gradient(180deg, #fff6ef 0%, #ffffff 100%);
+    border-top-color: #f2ddd2;
+  }
+  :root[data-character="mio"] #log {
+    background: linear-gradient(145deg, #fffaf4 0%, #fcf1ea 62%, #fff6ee 100%);
+    scrollbar-color: #c8837e #f5e2d8;
+  }
+  :root[data-character="mio"] #log article.pet > div {
+    background: #ffffff;
+    border-color: #f0d6c9;
+    box-shadow: 0 3px 8px rgba(108, 46, 52, 0.1);
+  }
+}
+
+/* =========================================================
+ * 5. Voice Studio (/studio · index.html / style.css)
+ * ========================================================= */
+:root[data-character="mio"] body:has(#emotions) {
+  color: #4b3847;
+  background:
+    linear-gradient(180deg, rgba(168, 60, 62, 0.2), rgba(255, 250, 242, 0.06) 36%, rgba(74, 38, 46, 0.22)),
+    url('/theme/characters/mio/mio_room.jpg') center / cover fixed no-repeat;
+}
+
+:root[data-character="mio"] body:has(#emotions)::before {
+  background: rgba(255, 246, 236, 0.32);
+}
+
+:root[data-character="mio"] body:has(#emotions) > header {
+  background:
+    linear-gradient(110deg, rgba(212, 62, 68, 0.9), rgba(238, 108, 98, 0.88) 64%, rgba(244, 152, 128, 0.86)),
+    url('/theme/game/pattern_common.png') left center / 152px,
+    #d94248;
+  box-shadow: 0 6px 18px rgba(122, 36, 42, 0.26);
+}
+
+:root[data-character="mio"] body:has(#emotions) h1 {
+  text-shadow: 0 1px 3px rgba(132, 26, 34, 0.45);
+}
+
+:root[data-character="mio"] body:has(#emotions) textarea {
+  border-color: #ecd0c4;
+  box-shadow: inset 0 0 0 1px rgba(224, 72, 77, 0.10);
+}
+
+:root[data-character="mio"] body:has(#emotions) textarea:focus {
+  border-color: #e0484d;
+  box-shadow: 0 0 0 4px rgba(224, 72, 77, 0.16);
+}
+
+:root[data-character="mio"] body:has(#emotions) #status {
+  box-shadow: 0 3px 10px rgba(96, 36, 42, 0.14);
+}
+
+:root[data-character="mio"] body:has(#emotions) #subtitle {
+  text-shadow: 0 2px 3px rgba(68, 24, 32, 0.34);
+}
+
+:root[data-character="mio"] body:has(#emotions) :is(.example button, #count) {
+  box-shadow: 0 3px 8px rgba(108, 42, 48, 0.08);
+}
+
+:root[data-character="mio"] body:has(#emotions) .brand {
+  text-shadow: 0 2px 4px rgba(112, 24, 30, 0.4);
+}
+
+:root[data-character="mio"] body:has(#emotions) .edit,
+:root[data-character="mio"] body:has(#emotions) .clips {
+  background: rgba(255, 250, 244, 0.94);
+  border-color: rgba(255, 255, 255, 0.86);
+  box-shadow: 0 14px 32px rgba(96, 38, 46, 0.16), inset 0 0 0 1px rgba(244, 184, 63, 0.2);
+}
+
+:root[data-character="mio"] body:has(#emotions) .edit::before {
+  background: linear-gradient(120deg, #df464b, #f48674);
+}
+
+:root[data-character="mio"] body:has(#emotions) h2 {
+  color: #5c4358;
+}
+
+:root[data-character="mio"] body:has(#emotions) .example button,
+:root[data-character="mio"] body:has(#emotions) #count {
+  border-color: rgba(224, 152, 138, 0.42);
+  background: linear-gradient(180deg, #fffdfb, #fff1ea);
+  color: #5c4358;
+}
+
+:root[data-character="mio"] body:has(#emotions) .example button:hover {
+  background: #ffece6;
+}
+
+:root[data-character="mio"] body:has(#emotions) #emotions span {
+  border-color: #f0d0c6;
+  background: rgba(255, 253, 250, 0.82);
+}
+
+:root[data-character="mio"] body:has(#emotions) #emotions input:checked + span {
+  border-color: #d9464c;
+  background: linear-gradient(180deg, #ec5b56, #c8323b);
+  color: #ffffff;
+  box-shadow: 0 3px 10px rgba(196, 48, 58, 0.22);
+}
+
+:root[data-character="mio"] body:has(#emotions) .options input,
+:root[data-character="mio"] body:has(#emotions) .options select {
+  border-color: #eed0c5;
+  background: rgba(255, 253, 250, 0.92);
+}
+
+:root[data-character="mio"] body:has(#emotions) .check {
+  color: #5c4358;
+}
+
+:root[data-character="mio"] body:has(#emotions) .check input {
+  accent-color: #d9464c;
+}
+
+:root[data-character="mio"] body:has(#emotions) #start {
+  background:
+    linear-gradient(135deg, rgba(236, 86, 82, 0.92), rgba(200, 50, 59, 0.92)),
+    url('/theme/game/pattern_common.png') center / 148px,
+    #d63f48;
+  box-shadow: 0 7px 15px rgba(176, 44, 52, 0.26);
+}
+
+:root[data-character="mio"] body:has(#emotions) #start span {
+  color: #ffe49c;
+}
+
+:root[data-character="mio"] body:has(#emotions) #stop {
+  background: #fff1f0;
+  color: #a6343c;
+  border-color: #f0b8b8;
+}
+
+:root[data-character="mio"] body:has(#emotions) .monitor {
+  background: linear-gradient(135deg, rgba(58, 42, 60, 0.96), rgba(142, 50, 62, 0.94));
+  border-color: rgba(255, 232, 198, 0.56);
+  box-shadow: 0 14px 28px rgba(72, 28, 38, 0.28);
+}
+
+:root[data-character="mio"] body:has(#emotions) .monitor::before {
+  background: url('/theme/characters/mio/asanoha_pattern.svg') center / 120px repeat;
+  opacity: 0.72;
+}
+
+:root[data-character="mio"] body:has(#emotions) #state {
+  color: #ffe39e;
+}
+
+:root[data-character="mio"] body:has(#emotions) .monitor small,
+:root[data-character="mio"] body:has(#emotions) .meter,
+:root[data-character="mio"] body:has(#emotions) .stats span {
+  color: #f0dad2;
+}
+
+:root[data-character="mio"] body:has(#emotions) progress::-webkit-progress-bar {
+  background: rgba(255, 240, 224, 0.22);
+}
+
+:root[data-character="mio"] body:has(#emotions) progress::-webkit-progress-value {
+  background: linear-gradient(90deg, #f4b83f, #ffe08a);
+}
+
+:root[data-character="mio"] body:has(#emotions) #save {
+  color: #c4303a;
+  border-color: rgba(224, 72, 77, 0.36);
+  background: #fffaf6;
+}
+
+:root[data-character="mio"] body:has(#emotions) li button {
+  color: #c4303a;
+  background: #ffece8;
+  border-color: #f2c2ba;
+}
+
+:root[data-character="mio"] body:has(#emotions) .active button {
+  background: #ffd9d2;
+}
+
+:root[data-character="mio"] body:has(#emotions) > footer {
+  background: rgba(54, 38, 52, 0.84);
+  color: #fff6ee;
+}

@@ -24,8 +24,10 @@ for n in ['python.exe','python312.dll','python3.dll','vcruntime140.dll','vcrunti
 tree(py/'DLLs',rt/'DLLs')
 tree(py/'Lib',rt/'Lib',('site-packages','test','tests','idlelib','ensurepip','turtledemo'))
 tree(root/'.petservice/Lib/site-packages',rt/'Lib/site-packages',('pip','tests'))
-for name in ['__init__','engine','engine_types','server','socket_api','turns','chat','worker','gpu_fallback','history_store','memory_store','keystore','monitor','bgm_store']:
-    copy(root/f'pet_voice/{name}.py',out/f'pet_voice/{name}.py')
+for py_file in sorted((root/'pet_voice').glob('*.py')):
+    if py_file.name.startswith('test_'):
+        continue
+    copy(py_file, out/'pet_voice'/py_file.name)
 for n in ['web','rust_runtime']:
     tree(root/'pet_voice'/n,out/'pet_voice'/n)
 tree(root/'live2d',out/'live2d',('sound',))
@@ -50,15 +52,6 @@ s=s.replace('models/Irodori-TTS-v5-Small/model.safetensors',merged+'/compact.saf
 s=s.replace('            if not self.accelerator:\n                self.runtime.model.detach_checkpoint(BASE, text_only=True)\n','')
 s=s[:s.index('        if merge:\n')]+s[s.index('        if compact:',s.index('        if merge:\n')):]
 cpu.write_text(s,encoding='utf8')
-engine=out/'pet_voice/engine.py'
-s=(root/'pet_voice/engine.py').read_text(encoding='utf8')
-s=s.replace('        for path in (BINARY, REFERENCE,','''        subprocess.run([os.environ["KONDREAM_LAUNCHER"], "--expand"], check=True,
-                       creationflags=subprocess.CREATE_NO_WINDOW)
-        for path in (BINARY, REFERENCE,''')
-s=s.replace('    def close(self):\n        self._stop_process()', '''    def close(self):
-        self._stop_process()
-        (ROOT / "outputs/fubuki_rust_lora_3000_merged/Irodori-TTS-v5-Small/model.safetensors").unlink(missing_ok=True)''')
-engine.write_text(s,encoding='utf8')
 copy(root/'tools/start_voice_tui.py',out/'tools/start_voice_tui.py')
 copy(root/'desktop/portable_monitor.py',out/'portable_monitor.py')
 print(app)

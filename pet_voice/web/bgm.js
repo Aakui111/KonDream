@@ -49,7 +49,7 @@
   const miniVolSlider = el('miniBgmVolume');
   const miniVolVal = el('miniBgmVolumeVal');
   const modeEl = el('bgmMode');
-  const playBtn = el('bgmPlayBtn');
+  const playBtn = el('musicPlayBtn');
   const importBtn = el('bgmImportBtn');
   const importFile = el('bgmImportFile');
   const statusEl = el('bgmImportStatus');
@@ -140,7 +140,7 @@
     for (const btn of [volBtn, muteBtn]) {
       if (btn) btn.classList.toggle('is-muted', muted);
     }
-    if (muteBtn) muteBtn.title = muted ? '恢复音量' : '静音';
+    if (muteBtn) muteBtn.ariaLabel = muted ? '恢复音量' : '静音';
   }
 
   function setVolPopOpen(open) {
@@ -158,7 +158,7 @@
 
   function setTrackLabel(label, title) {
     if (!trackLabel) return;
-    trackLabel.title = title;
+    trackLabel.ariaDescription = title;
     const changed = lastLabel !== '' && lastLabel !== label;
     const reduceMotion = window.matchMedia?.('(prefers-reduced-motion: reduce)').matches;
     if (!miniEl || !changed || reduceMotion || miniEl.offsetWidth === 0) {
@@ -186,27 +186,44 @@
 
   window.addEventListener('resize', clearMiniWidth);
 
+  // Keep the original playlist ID so existing order and hidden tracks survive.
+  let mioThemeUrl = null;
+  function resolveTrack(track) {
+    const theme = window.KonDreamTheme?.get?.();
+    if (track?.id === 'builtin_fubuki_theme' && theme?.id === 'mio' && mioThemeUrl) {
+      return {...track, name: theme.defaultBgmName, url: mioThemeUrl};
+    }
+    return track;
+  }
+
+  function displayTrackName(track) {
+    track = resolveTrack(track);
+    if (!track) return '';
+    return window.KonDreamTheme?.formatTrackName?.(track) ?? track.name;
+  }
+
   function syncControls() {
     const hasTracks = tracks.length > 0;
     if (!hasTracks) enabled = false;
     const track = currentTrack();
+    const trackName = displayTrackName(track);
     const canStep = tracks.length > 1;
-    const isPlayingState = hasTracks && enabled;
+    const isPlayingState = hasTracks && enabled && !audio.paused && !audio.ended;
     const actionLabel = !hasTracks
       ? '导入背景音乐'
-      : enabled
+      : isPlayingState
         ? '暂停背景音乐'
         : '播放背景音乐';
     if (miniEl) {
       miniEl.classList.toggle('is-playing', isPlayingState);
     }
     if (trackLabel) {
-      const label = hasTracks && track ? track.name : 'BGM';
-      const title = hasTracks && track ? '当前背景音乐：' + track.name : '背景音乐';
+      const label = hasTracks && track ? trackName : 'BGM';
+      const title = hasTracks && track ? '当前背景音乐：' + trackName : '背景音乐';
       setTrackLabel(label, title);
     }
     if (musicNowName) {
-      musicNowName.textContent = hasTracks && track ? track.name : '播放列表为空';
+      musicNowName.textContent = hasTracks && track ? trackName : '播放列表为空';
     }
     if (musicNowBadge) {
       musicNowBadge.hidden = !hasTracks || !track;
@@ -242,9 +259,6 @@
       btn.classList.toggle('is-playing', isPlayingState);
       btn.setAttribute('aria-pressed', String(isPlayingState));
       btn.setAttribute('aria-label', actionLabel);
-      btn.title = !hasTracks
-        ? '请先导入或恢复背景音乐'
-        : actionLabel + (track ? '：' + track.name : '');
     }
     if (modeEl) modeEl.value = mode;
     audio.loop = mode === 'single';
@@ -258,6 +272,24 @@
       localStorage.setItem(KEYS.volume, String(Math.round(volume * 100)));
       localStorage.setItem(KEYS.mode, mode);
     } catch {}
+  }
+
+  let remoteTimer = null;
+  function syncRemotePrefs(immediate = false) {
+    const send = () => fetch('/v1/prefs', {
+      method: 'PUT',
+      headers: {'Content-Type': 'application/json'},
+      body: JSON.stringify({
+        bgm_mode: mode,
+        bgm_volume: Math.round(volume * 100),
+        bgm_enabled: enabled,
+        bgm_track: currentId,
+      }),
+    }).catch(() => {});
+    clearTimeout(remoteTimer);
+    remoteTimer = null;
+    if (immediate) return send();
+    remoteTimer = setTimeout(() => { remoteTimer = null; send(); }, 180);
   }
 
   function commitOrder(nextTracks) {
@@ -313,16 +345,17 @@
       const grip = document.createElement('span');
       grip.className = 'bgm-grip';
       grip.setAttribute('aria-hidden', 'true');
-      grip.title = '拖拽调整顺序';
+      grip.ariaDescription = '拖拽调整顺序';
       grip.textContent = '⋮⋮';
 
       const playItem = document.createElement('button');
       playItem.type = 'button';
       playItem.className = 'bgm-item-btn' + (t.id === currentId ? ' active' : '');
-      playItem.title = '播放 ' + t.name;
+      const shownName = displayTrackName(t);
+      playItem.ariaLabel = '播放 ' + shownName;
       const nameSpan = document.createElement('span');
       nameSpan.className = 'bgm-row-name';
-      nameSpan.textContent = t.name;
+      nameSpan.textContent = shownName;
       const badge = document.createElement('em');
       const isCustom = t.source === 'custom';
       badge.className = 'bgm-src-tag ' + (isCustom ? 'is-custom' : 'is-builtin');
@@ -331,7 +364,10 @@
       playItem.onclick = () => {
         currentId = t.id;
         enabled = true;
-        savePrefs();
+        if (!musicDialog?.open) {
+          savePrefs();
+          syncRemotePrefs(true);
+        }
         renderLists();
         playCurrent();
       };
@@ -343,16 +379,14 @@
       up.className = 'bgm-move';
       up.textContent = '↑';
       up.disabled = idx === 0;
-      up.setAttribute('aria-label', '上移 ' + t.name);
-      up.title = '上移';
+      up.setAttribute('aria-label', '上移 ' + shownName);
       up.onclick = () => moveTrack(idx, idx - 1);
       const down = document.createElement('button');
       down.type = 'button';
       down.className = 'bgm-move';
       down.textContent = '↓';
       down.disabled = idx === tracks.length - 1;
-      down.setAttribute('aria-label', '下移 ' + t.name);
-      down.title = '下移';
+      down.setAttribute('aria-label', '下移 ' + shownName);
       down.onclick = () => moveTrack(idx, idx + 1);
       orderBtns.append(up, down);
 
@@ -360,7 +394,7 @@
       del.type = 'button';
       del.className = 'hist-del';
       del.textContent = '删除';
-      del.title = isCustom ? '永久删除此本地 BGM' : '从播放列表移除（可随时恢复）';
+      del.ariaDescription = isCustom ? '永久删除此本地 BGM' : '从播放列表移除（可随时恢复）';
       del.onclick = () => {
         const wasCurrent = currentId === t.id;
         tracks = tracks.filter(x => x.id !== t.id);
@@ -396,9 +430,10 @@
         li.className = 'bgm-track-row is-library';
         const info = document.createElement('div');
         info.className = 'bgm-lib-info';
+        const shownName = displayTrackName(t);
         const nameSpan = document.createElement('span');
         nameSpan.className = 'bgm-row-name';
-        nameSpan.textContent = t.name;
+        nameSpan.textContent = shownName;
         const badge = document.createElement('em');
         badge.className = 'bgm-src-tag is-builtin';
         badge.textContent = '游戏内';
@@ -416,7 +451,7 @@
           if (!currentId && tracks.length) currentId = t.id;
           renderLists();
           syncControls();
-          setStatus('已将「' + t.name + '」加入歌单，点击右下角「保存」生效。');
+          setStatus('已将「' + shownName + '」加入歌单，点击右下角「保存」生效。');
         };
         li.append(info, addBtn);
         libraryListEl.append(li);
@@ -427,8 +462,11 @@
   function bindGestureResume() {
     if (waitingGesture) return;
     waitingGesture = true;
-    const resume = () => {
+    const resume = event => {
+      document.removeEventListener('pointerdown', resume, true);
+      document.removeEventListener('keydown', resume, true);
       waitingGesture = false;
+      if (toggleBtn?.contains(event.target) || playBtn?.contains(event.target)) return;
       if (enabled && audio.paused) playCurrent();
     };
     for (const type of ['pointerdown', 'keydown']) {
@@ -437,7 +475,7 @@
   }
 
   async function playCurrent() {
-    const track = currentTrack();
+    const track = resolveTrack(currentTrack());
     if (!track) return;
     const absUrl = new URL(track.url, location.href).href;
     if (audio.src !== absUrl) {
@@ -450,9 +488,12 @@
       await audio.play();
       syncControls();
     } catch (err) {
+      if (err?.name === 'AbortError' || audio.src !== absUrl) return;
       if (err && err.name === 'NotAllowedError') {
         bindGestureResume();
       } else {
+        enabled = false;
+        persistPlayback();
         setStatus('播放失败，请检查音频文件或刷新重试。', 'error');
       }
       syncControls();
@@ -516,6 +557,7 @@
         hiddenBuiltins = Number(data.hidden_builtins || 0);
       }
       savePrefs();
+      await syncRemotePrefs(true);
       musicCommitted = true;
       pendingDeletes.clear();
       pendingRestores.clear();
@@ -548,12 +590,20 @@
       currentId = musicSnapshot.currentId;
       enabled = musicSnapshot.enabled;
       audio.loop = mode === 'single';
+      savePrefs();
       rampVolume(targetVolume(), 80);
       musicSnapshot = null;
       renderLists();
       syncControls();
-      if (!enabled) audio.pause();
+      if (enabled) playCurrent();
+      else pauseCurrent();
     }
+  }
+
+  function persistPlayback() {
+    if (musicDialog?.open) return;
+    savePrefs();
+    syncRemotePrefs(true);
   }
 
   function toggle() {
@@ -562,8 +612,8 @@
       setStatus(DEFAULT_STATUS);
       return;
     }
-    enabled = !enabled;
-    savePrefs();
+    enabled = audio.paused || audio.ended;
+    persistPlayback();
     if (enabled) playCurrent();
     else pauseCurrent();
   }
@@ -604,7 +654,7 @@
       audio.currentTime = 0;
     }
     if (autoPlay) enabled = true;
-    savePrefs();
+    persistPlayback();
     renderLists();
     if (enabled && (autoPlay || !audio.paused)) playCurrent();
     else syncControls();
@@ -619,6 +669,7 @@
       const res = await fetch('/bgm/list');
       if (res.ok) {
         const data = await res.json();
+        mioThemeUrl = data.mio_theme_url || null;
         if (Array.isArray(data.items)) {
           tracks = data.items;
         }
@@ -685,7 +736,10 @@
     modeEl.onchange = () => {
       mode = (modeEl.value === 'list' || modeEl.value === 'shuffle') ? modeEl.value : 'single';
       audio.loop = mode === 'single';
-      if (!musicDialog?.open) savePrefs();
+      if (!musicDialog?.open) {
+        savePrefs();
+        syncRemotePrefs(true);
+      }
       syncControls();
     };
   }
@@ -696,7 +750,10 @@
       if (volume > 0) lastNonZeroVolume = volume;
       syncVolumeUI();
       rampVolume(targetVolume(), 40);
-      if (slider === miniVolSlider || !musicDialog?.open) savePrefs();
+      if (slider === miniVolSlider || !musicDialog?.open) {
+        savePrefs();
+        syncRemotePrefs(false);
+      }
     };
   }
   if (volBtn && volPop) {
@@ -723,6 +780,7 @@
       syncVolumeUI();
       rampVolume(targetVolume(), 60);
       savePrefs();
+      syncRemotePrefs(true);
     };
   }
   if (importBtn && importFile) {
@@ -825,14 +883,40 @@
       volume = Math.max(0, Math.min(1, Number(v)));
       syncVolumeUI();
       rampVolume(targetVolume(), 40);
-      if (persist) savePrefs();
+      if (persist) {
+        savePrefs();
+        syncRemotePrefs(true);
+      }
+    },
+    async applyPrefs(p = {}) {
+      await initialLibrary;
+      if (p.bgm_mode === 'single' || p.bgm_mode === 'list' || p.bgm_mode === 'shuffle') mode = p.bgm_mode;
+      if (typeof p.bgm_volume === 'number' && Number.isFinite(p.bgm_volume) && p.bgm_volume >= 0 && p.bgm_volume <= 100) {
+        volume = p.bgm_volume / 100;
+        if (volume > 0) lastNonZeroVolume = volume;
+      }
+      if (typeof p.bgm_track === 'string' && p.bgm_track) currentId = p.bgm_track;
+      if (typeof p.bgm_enabled === 'boolean') enabled = p.bgm_enabled;
+      savePrefs();
+      renderLists();
+      syncControls();
+      if (enabled && tracks.length) playCurrent();
+      else pauseCurrent();
     },
     refresh,
   };
 
+  window.addEventListener('kondream-character-change', () => {
+    const track = resolveTrack(currentTrack());
+    if (enabled && track && audio.src !== new URL(track.url, location.href).href) playCurrent();
+    renderLists();
+    syncControls();
+  });
+
   renderLists();
   syncControls();
-  refresh().then(() => {
+  const initialLibrary = refresh();
+  initialLibrary.then(() => {
     if (enabled) playCurrent();
   });
 })();
