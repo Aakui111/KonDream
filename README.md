@@ -2,7 +2,7 @@
 
 **KonDream** 是一款基于 **Live2D** 与本地 **Irodori-TTS**（白上吹雪微调语音模型）的 Windows AI 桌面宠物应用，结合云端对话大模型（中文回复 + 纯日语同步配音）与定制化手账风格 UI（参考 *hololive Dreams*），提供开箱即用的独立桌面窗口体验。
 
-> **当前版本**：`v1.0.1` ｜ **GitHub**：<https://github.com/xeefish/KonDream> ｜ **QQ 交流群**：`1140969441` ｜ **B站**：[x屑鱼 ↗](https://b23.tv/o4zgRpy)
+> **当前版本**：`v1.1.0` ｜ **GitHub**：<https://github.com/xeefish/KonDream> ｜ **QQ 交流群**：`1140969441` ｜ **B站**：[x屑鱼 ↗](https://b23.tv/o4zgRpy)
 
 ---
 
