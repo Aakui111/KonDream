@@ -109,6 +109,19 @@ class ReplyTests(unittest.IsolatedAsyncioTestCase):
                         self.assertNotIn("用简体中文", prompt)
                         self.assertIn('"en"' if language == "en_ja" else "仅用日语", prompt)
 
+    async def test_wrong_reply_language_is_not_displayed_or_retried(self):
+        req = SimpleNamespace(headers={"x-deepseek-key": "test", "x-gemini-key": "test"})
+        for model, response in [("deepseek-flash", result), ("gemini-3.5-flash-lite", gemini_result)]:
+            for language in ("ja", "en_ja"):
+                for raw in ('你好', '{"reply":"你好"}', '{"en":"你好","ja":"你好"}'):
+                    data = Chat(language=language, model=model, messages=["你好", "早上好", "Hi"])
+                    with patch.object(httpx.AsyncClient, "post", return_value=response(raw)) as api:
+                        with self.assertRaises(HTTPException) as error:
+                            await send(data, req)
+                        self.assertEqual(error.exception.status_code, 502)
+                        self.assertEqual(api.call_count, 1)
+                        self.assertIn("previous_reply", str(api.call_args.kwargs["json"]))
+
     async def test_english_voice_fallback_preserves_display_text(self):
         req = SimpleNamespace(headers={"x-deepseek-key": "test", "x-gemini-key": "test"})
         for model, response in [("deepseek-flash", result), ("gemini-3.5-flash-lite", gemini_result)]:

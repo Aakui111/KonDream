@@ -800,7 +800,10 @@ def make_app(
     async def put_prefs(body: PrefsUpdate):
         updates = body.model_dump(exclude_none=True)
         if persist_prefs:
-            app.state.prefs = save_prefs(**updates)
+            try:
+                app.state.prefs = save_prefs(strict=True, **updates)
+            except OSError:
+                raise HTTPException(500, "设置写入失败，请检查磁盘空间和写入权限。") from None
         else:
             app.state.prefs = merge_prefs(app.state.prefs, **updates)
         desk = app.state.desk

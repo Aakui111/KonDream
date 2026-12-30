@@ -13,7 +13,10 @@
     const t = k => messages[k]?.[ja ? 1 : 0] ?? k;
     const value = text.trim();
     if (value.startsWith('发送失败：')) {
-      return (ja?'送信に失敗しました。':'Send failed. ') + t(value.slice('发送失败：'.length));
+      const detail=value.slice('发送失败：'.length);
+      const status=detail.match(/^(DeepSeek|Gemini) 请求失败（([0-9]+)）。$/);
+      return (ja?'送信に失敗しました。':'Send failed. ') +
+        (status?status[1]+' (HTTP '+status[2]+')':t(detail));
     }
     if (value.includes(' · ') && /线程|无水印|含水印|种子/.test(value)) {
       return value.split(/ *· */).map(k=>t(k).replace(' 线程',ja?' スレッド':' threads')

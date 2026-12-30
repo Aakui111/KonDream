@@ -1117,6 +1117,7 @@ el('importStop').onclick=()=>operation?.abort();
 build.onclick=buildImportedMemory;
 el('choice').onchange=()=>{el('key').value='';syncProviderUI()};
 el('settings').onclick=()=>{
+  el('settingsError').hidden=true;
   syncProviderUI();
   syncDisplaySettingsUI();
   const st=el('tuiStatus');
@@ -1148,56 +1149,71 @@ el('forget').onclick=async()=>{
 };
 dialog.querySelector('form').onsubmit=async e=>{
   e.preventDefault();
-  const provider=currentProvider();
-  if(el('key').value.trim()){
-    try{await persistKey(provider,true);}catch(err){notice(err.message,true);return;}
-  }
-  syncProviderUI();
-  const nextModel=el('choice').value;
-  const nextEngine=voiceOptions.engine.value;
-  const nextSteps=Number(el('voiceSteps').value)||24;
-  const nextVoiceVol=Math.round(voiceVolume*100);
-  const nextUiVol=el('uiVolume')?Number(el('uiVolume').value):55;
-  const nextFps=Number(el('live2dFps')?.value ?? 60);
-  const nextAA=(el('live2dAA')?.value ?? 'on')!=='off';
+  const error=el('settingsError');
+  if(el('apply').disabled)return;
+  error.hidden=true;
+  el('apply').disabled=true;
   try{
-    localStorage.setItem('kondream.chatModel',nextModel);
-    localStorage.setItem('kondream.voiceEngine',nextEngine);
-    localStorage.setItem('kondream.voiceSteps',String(nextSteps));
-    localStorage.setItem(volumeKey,String(voiceVolume));
-  }catch{}
-  if(el('uiVolume'))window.uiSfx?.setVolume?.(nextUiVol,true);
-  if(el('live2dFps')||el('live2dAA')){
-    window.avatarView?.applyDisplaySettings?.({fps:nextFps,antialias:nextAA});
-  }
-  try{
-    await fetch('/v1/prefs',{
-      method:'PUT',
-      headers:{'Content-Type':'application/json'},
-      body:JSON.stringify({
-        ui_language:el("uiLanguage").value,
-        chat_model:nextModel,
-        engine:nextEngine,
-        voice_steps:nextSteps,
-        voice_volume:nextVoiceVol,
-        ui_volume:nextUiVol,
-        live2d_fps:nextFps,
-        live2d_aa:nextAA,
-      }),
-    });
-  }catch{}
-  window.KonDreamLanguage.save();
-  settingsCommitted=true;
-  dialog.dataset.sound='tap_big';dialog.close();notice('');showSaveToast('保存成功');el('message').focus();
-  if(activeEngine&&nextEngine!==activeEngine){
-    stop();
-    activeEngine=nextEngine;
-    voiceReady=false;
-    modelWarming=true;
-    syncSendState();
-    post('/v1/wake?engine='+nextEngine+'&character='+encodeURIComponent(activeCharId()),{})
-      .then(()=>pollVoiceStatus())
-      .catch(err=>{modelWarming=false;syncSendState();notice('切换引擎失败：'+err.message,true);});
+    const provider=currentProvider();
+    if(el('key').value.trim()){
+      try{await persistKey(provider,true);}catch(err){error.textContent=err.message;error.hidden=false;return;}
+    }
+    syncProviderUI();
+    const nextModel=el('choice').value;
+    const nextEngine=voiceOptions.engine.value;
+    const nextSteps=Number(el('voiceSteps').value)||24;
+    const nextVoiceVol=Math.round(voiceVolume*100);
+    const nextUiVol=el('uiVolume')?Number(el('uiVolume').value):55;
+    const nextFps=Number(el('live2dFps')?.value ?? 60);
+    const nextAA=(el('live2dAA')?.value ?? 'on')!=='off';
+    try{
+      const response=await fetch('/v1/prefs',{
+        method:'PUT',
+        headers:{'Content-Type':'application/json'},
+        body:JSON.stringify({
+          ui_language:el("uiLanguage").value,
+          chat_model:nextModel,
+          engine:nextEngine,
+          voice_steps:nextSteps,
+          voice_volume:nextVoiceVol,
+          ui_volume:nextUiVol,
+          live2d_fps:nextFps,
+          live2d_aa:nextAA,
+        }),
+      });
+      if(!response.ok)throw Error();
+      const saved=await response.json();
+      if(saved.ui_language!==el('uiLanguage').value)throw Error();
+    }catch{
+      error.textContent='设置保存失败，请检查本机服务和磁盘权限后重试。';
+      error.hidden=false;
+      return;
+    }
+    try{
+      localStorage.setItem('kondream.chatModel',nextModel);
+      localStorage.setItem('kondream.voiceEngine',nextEngine);
+      localStorage.setItem('kondream.voiceSteps',String(nextSteps));
+      localStorage.setItem(volumeKey,String(voiceVolume));
+    }catch{}
+    if(el('uiVolume'))window.uiSfx?.setVolume?.(nextUiVol,true);
+    if(el('live2dFps')||el('live2dAA')){
+      window.avatarView?.applyDisplaySettings?.({fps:nextFps,antialias:nextAA});
+    }
+    window.KonDreamLanguage.save();
+    settingsCommitted=true;
+    dialog.dataset.sound='tap_big';dialog.close();notice('');showSaveToast('保存成功');el('message').focus();
+    if(activeEngine&&nextEngine!==activeEngine){
+      stop();
+      activeEngine=nextEngine;
+      voiceReady=false;
+      modelWarming=true;
+      syncSendState();
+      post('/v1/wake?engine='+nextEngine+'&character='+encodeURIComponent(activeCharId()),{})
+        .then(()=>pollVoiceStatus())
+        .catch(err=>{modelWarming=false;syncSendState();notice('切换引擎失败：'+err.message,true);});
+    }
+  }finally{
+    el('apply').disabled=false;
   }
 };
 el('message').onkeydown=e=>{if(e.key==='Enter'&&!e.shiftKey&&!e.isComposing){e.preventDefault();send()}};

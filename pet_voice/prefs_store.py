@@ -186,7 +186,7 @@ def load_prefs() -> RuntimePrefs:
     return sanitize_prefs(raw)
 
 
-def save_prefs(**updates: Any) -> RuntimePrefs:
+def save_prefs(*, strict: bool = False, **updates: Any) -> RuntimePrefs:
     """Persist updated runtime preferences atomically."""
     current = load_prefs()
     prefs = merge_prefs(current, **updates)
@@ -202,4 +202,6 @@ def save_prefs(**updates: Any) -> RuntimePrefs:
             tmp_path.unlink(missing_ok=True)
         except OSError:
             pass
+        if strict:
+            raise
     return prefs

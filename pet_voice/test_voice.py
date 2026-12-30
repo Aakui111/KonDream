@@ -813,6 +813,12 @@ class AccelerationTests(unittest.IsolatedAsyncioTestCase):
             with patch.object(prefs_store, "STORE_PATH", store_path):
                 app1 = make_app(Dummy, initial="rust", persist_prefs=True)
                 with TestClient(app1, base_url="http://127.0.0.1") as c1:
+                    before = c1.get("/v1/prefs").json()
+                    with patch.object(Path, "replace", side_effect=PermissionError("denied")):
+                        failed = c1.put("/v1/prefs", json=payload)
+                    self.assertEqual(failed.status_code, 500)
+                    self.assertEqual(c1.get("/v1/prefs").json(), before)
+                    self.assertFalse(store_path.exists())
                     put_res = c1.put("/v1/prefs", json=payload)
                     self.assertEqual(put_res.status_code, 200)
                     saved = put_res.json()
