@@ -6,7 +6,7 @@
 
 从吹雪切换到澪，桌面上的角色、声音和界面配色也会一起变换。两位角色会分别记住你选的服装，下次见面时依然穿着那一套。
 
-**源码版本 `v1.1.0`**　·　[下载便携版](https://github.com/xeefish/KonDream/releases)　·　[反馈问题](https://github.com/xeefish/KonDream/issues)　·　[作者 B 站](https://b23.tv/o4zgRpy)　·　QQ 交流群 `1140969441`
+**源码版本 `v1.1.1`**　·　[下载便携版](https://github.com/xeefish/KonDream/releases)　·　[反馈问题](https://github.com/xeefish/KonDream/issues)　·　[作者 B 站](https://b23.tv/o4zgRpy)　·　QQ 交流群 `1140969441`
 
 > **对话与配音**　DeepSeek 或 Gemini 联网生成回复，需自备 API Key。Irodori-TTS 在本地合成语音，支持 NVIDIA 显卡或 CPU 推理。
 
@@ -39,7 +39,9 @@
 2. 在可写目录中保留 `KonDream.exe`、`app` 和 `runtime` 的相对位置，双击 `KonDream.exe`。
 3. 打开 **设置**，选择对话服务，填写密钥并保存。没有 NVIDIA 显卡时可选择 CPU 引擎。
 
-## v1.1.0 能做什么
+## v1.1.1 能做什么
+
+**本次修复**　修复点击模型或换装后，中途停止语音导致临时气泡一直显示的问题。重播时气泡会保留到播放结束，再自动淡出。
 
 | 想做什么 | 从哪里开始 |
 | --- | --- |
