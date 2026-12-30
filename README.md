@@ -10,15 +10,28 @@
 
 > **对话与配音**　DeepSeek 或 Gemini 联网生成回复，需自备 API Key。Irodori-TTS 在本地合成语音，支持 NVIDIA 显卡或 CPU 推理。
 
-## 界面预览
+## 实机预览
 
-![宽屏主界面](docs/preview/main_wide.png)
+点击图片查看原图。
 
-| 窄屏上下模式 | 音乐播放器 | 设置界面 |
-| :---: | :---: | :---: |
-| ![窄屏上下模式](docs/preview/main_compact.png) | ![音乐播放器](docs/preview/music.png) | ![设置界面](docs/preview/settings.png) |
+| 白上吹雪 · 对话 | 大神澪 · 对话 |
+| :---: | :---: |
+| [![白上吹雪的蓝色聊天界面](docs/preview/v1.1.0/fubuki-chat.png)](docs/preview/v1.1.0/fubuki-chat.png) | [![大神澪的红色聊天界面](docs/preview/v1.1.0/mio-chat.png)](docs/preview/v1.1.0/mio-chat.png) |
+| **白上吹雪 · 浓香金桂** | **大神澪 · 娇美红椿** |
+| [![吹雪换上金桂服装](docs/preview/v1.1.0/fubuki-outfit.png)](docs/preview/v1.1.0/fubuki-outfit.png) | [![澪换上红椿服装](docs/preview/v1.1.0/mio-outfit.png)](docs/preview/v1.1.0/mio-outfit.png) |
 
----
+<details>
+<summary>展开查看 Live2D 互动、角色选择、历史与记忆、音乐和设置</summary>
+
+[![点击吹雪的呆毛后触发互动回复](docs/preview/v1.1.0/fubuki-touch.png)](docs/preview/v1.1.0/fubuki-touch.png)
+
+| 角色选择 | 历史与记忆 |
+| :---: | :---: |
+| [![角色选择面板](docs/preview/v1.1.0/characters.png)](docs/preview/v1.1.0/characters.png) | [![历史对话与长期记忆](docs/preview/v1.1.0/history.png)](docs/preview/v1.1.0/history.png) |
+| **音乐播放器** | **聊天与语音设置** |
+| [![播放列表与音量控制](docs/preview/v1.1.0/music.png)](docs/preview/v1.1.0/music.png) | [![对话模型、推理引擎与画面设置](docs/preview/v1.1.0/settings.png)](docs/preview/v1.1.0/settings.png) |
+
+</details>
 
 ## 第一次使用
 
