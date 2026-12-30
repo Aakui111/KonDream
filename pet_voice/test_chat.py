@@ -109,6 +109,30 @@ class ReplyTests(unittest.IsolatedAsyncioTestCase):
                         self.assertNotIn("用简体中文", prompt)
                         self.assertIn('"en"' if language == "en_ja" else "仅用日语", prompt)
 
+    def test_short_and_mixed_replies(self):
+        for parse, response in [(parse_reply, result), (parse_gemini_reply, gemini_result)]:
+            for raw, language, expected in [
+                ('{"ja":"了解！"}', "ja", "了解！"),
+                ('大丈夫？', "ja", "大丈夫？"),
+                ('今日はいい天気だね！', "ja", "今日はいい天気だね！"),
+                ('{"en":"I love the word ありがとう!","ja":"ありがとうって言葉が好き！"}',
+                 "en_ja", "I love the word ありがとう!"),
+                ('How about Fubuki?', "en_ja", "How about Fubuki?"),
+            ]:
+                parsed = parse(response(raw), True, language)
+                self.assertEqual(parsed["reply"], expected)
+                if language == "ja":
+                    self.assertEqual(parsed["speech"], expected)
+            for raw, language in [
+                ('こんにちは，我今天很开心。', "ja"),
+                ('{"ja":"おはよう！你吃饭了吗？"}', "ja"),
+                ('Bonjour tout le monde!', "en_ja"),
+                ('{"en":"Bonjour tout le monde!","ja":"こんにちは！"}', "en_ja"),
+            ]:
+                with self.assertRaises(HTTPException) as error:
+                    parse(response(raw), True, language)
+                self.assertEqual(error.exception.status_code, 502)
+
     async def test_wrong_reply_language_is_not_displayed_or_retried(self):
         req = SimpleNamespace(headers={"x-deepseek-key": "test", "x-gemini-key": "test"})
         for model, response in [("deepseek-flash", result), ("gemini-3.5-flash-lite", gemini_result)]:

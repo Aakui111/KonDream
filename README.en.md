@@ -32,6 +32,9 @@ Windows 10 or 11 x64 and WebView2 are required. Choose Rust/CUDA on a supported 
 The repository does not bundle model weights, Live2D models, the Python environment or the complete inference runtime. See the [asset paths and launch commands](README.md#从源码运行) and [character definitions](pet_voice/characters.py). With the dependencies in place, run the following from the repository root.
 
 ```powershell
+# Install the offline language detector once
+.\.petservice\Scripts\python.exe -m pip install lingua-language-detector==2.1.1
+
 .\.petservice\Scripts\python.exe -m pet_voice.server --chat --open
 ```
 

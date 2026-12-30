@@ -6,6 +6,7 @@ import json
 import os
 import re
 import secrets
+from functools import lru_cache
 from typing import Annotated, Literal
 
 import httpx
@@ -461,6 +462,45 @@ def _extract_bilingual_pair(reply: str):
     return None
 
 
+@lru_cache(maxsize=1)
+def _latin_detector():
+    from lingua import Language, LanguageDetectorBuilder
+
+    return LanguageDetectorBuilder.from_languages(
+        Language.ENGLISH, Language.FRENCH, Language.GERMAN, Language.SPANISH,
+        Language.ITALIAN, Language.PORTUGUESE, Language.DUTCH,
+    ).build()
+
+
+def _english_reply(text: str) -> bool:
+    # Score the Latin words alone so quoted Japanese does not dominate detection.
+    words = re.findall(r"[A-Za-zÀ-ÖØ-öø-ÿ]+", text)
+    if not words:
+        return False
+    if re.search("[ぁ-ヺ一-鿿]", text) and len(words) < 2:
+        return False
+    if len(words) == 1 and words[0].lower() in {"hello", "hi", "hey", "konkon", "ok", "okay"}:
+        return True
+    scores = _latin_detector().compute_language_confidence_values(" ".join(words))
+    # Short phrases often tie across languages. Reject only strong contrary evidence.
+    return scores[0].language.name == "ENGLISH" or scores[0].value < 0.60
+
+
+_JA_SHORT = re.compile(r"(?:了解|承知|大丈夫|勿論|最高|本当|完璧|正解|賛成|感謝|残念|無理|秘密|約束|任務完了)[！!？?。、…~～]*")
+_ZH_CLAUSE = re.compile(r"你好|谢谢|今天|明天|昨天|我们|你们|他们|开心|喜欢|怎么|什么|[吗呢吧啦哟这说让还没们]")
+
+
+def _japanese_reply(text: str) -> bool:
+    if _JA_SHORT.fullmatch(text):
+        return True
+    if not re.search("[ぁ-ゖァ-ヺ]", text) or _ZH_CLAUSE.search(text):
+        return False
+    for part in re.split(r"[，,。！？!?；;\n]+", text):
+        if re.fullmatch(r"[一-鿿]{5,}", part.strip()):
+            return False
+    return True
+
+
 def _parse_content(reply, bilingual, provider="DeepSeek", language="zh_ja"):
     if not isinstance(reply, str) or not reply.strip():
         raise HTTPException(502, f"{provider} 返回了空回复，请重新发送。")
@@ -481,10 +521,10 @@ def _parse_content(reply, bilingual, provider="DeepSeek", language="zh_ja"):
         if not isinstance(text, str) or not text.strip():
             raise HTTPException(502, "回复语言不符，请重新发送。")
         if japanese:
-            if not spoken(text):
+            if not spoken(text) or not _japanese_reply(text.strip().strip('「」“”"')):
                 raise HTTPException(502, "回复语言不符，请重新发送。")
             voice = text
-        elif not re.search("[a-zA-Z]", text) or re.search("[ぁ-ヺ一-鿿]", text):
+        elif not _english_reply(text):
             raise HTTPException(502, "回复语言不符，请重新发送。")
         return {"reply": text.strip(), "speech": spoken(voice) if isinstance(voice, str) else ""}
     if pair is None:
@@ -556,6 +596,8 @@ def spoken(text: str) -> str:
     cleaned = text.strip().strip('「」“”"')
     cleaned = _SPOKEN_STRIP_RE.sub("", cleaned)
     cleaned = "".join(ch for ch in cleaned if ord(ch) >= 32 or ch in "\n\r\t").strip()
+    if _JA_SHORT.fullmatch(cleaned):
+        return cleaned
     if not re.search("[ぁ-ゖァ-ヺ]", cleaned) or any(c in cleaned for c in "{}<>[]"):
         return ""
     return cleaned

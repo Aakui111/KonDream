@@ -76,6 +76,9 @@
 准备好环境后，双击 **启动桌宠聊天.cmd**，或在项目根目录运行以下命令。停止服务可用 **停止桌宠服务.cmd**。
 
 ```powershell
+# 首次运行前安装离线语言识别依赖
+.\.petservice\Scripts\python.exe -m pip install lingua-language-detector==2.1.1
+
 # 启动主服务与聊天界面（默认端口 8876）
 .\.petservice\Scripts\python.exe -u -m pet_voice.server --chat --open
 

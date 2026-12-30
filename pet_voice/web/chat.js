@@ -412,7 +412,7 @@ async function persistKey(p,remember){
   const val=input.value.trim();
   if(remember){
     if(!val)return;
-    const res=await post('/chat/key',{provider:p,key:val});
+    const res=await post('/chat/key',{provider:p,key:val},{},AbortSignal.timeout(10000));
     if(res.saved){
       providerSaved[p]=true;
       providerConfig[p]=true;
@@ -1147,11 +1147,18 @@ el('forget').onclick=async()=>{
   syncProviderUI();
   input.focus();
 };
-dialog.querySelector('form').onsubmit=async e=>{
+const settingsForm=dialog.querySelector('form');
+dialog.addEventListener('cancel',e=>{
+  if(settingsForm.inert)e.preventDefault();
+});
+settingsForm.onsubmit=async e=>{
   e.preventDefault();
   const error=el('settingsError');
   if(el('apply').disabled)return;
   error.hidden=true;
+  const closeButton=settingsForm.querySelector('.dlg-close');
+  closeButton.disabled=true;
+  settingsForm.inert=true;
   el('apply').disabled=true;
   try{
     const provider=currentProvider();
@@ -1169,6 +1176,7 @@ dialog.querySelector('form').onsubmit=async e=>{
     try{
       const response=await fetch('/v1/prefs',{
         method:'PUT',
+        signal:AbortSignal.timeout(10000),
         headers:{'Content-Type':'application/json'},
         body:JSON.stringify({
           ui_language:el("uiLanguage").value,
@@ -1213,6 +1221,8 @@ dialog.querySelector('form').onsubmit=async e=>{
         .catch(err=>{modelWarming=false;syncSendState();notice('切换引擎失败：'+err.message,true);});
     }
   }finally{
+    settingsForm.inert=false;
+    closeButton.disabled=false;
     el('apply').disabled=false;
   }
 };

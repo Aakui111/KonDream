@@ -34,6 +34,9 @@ Windows 10 / 11 x64 と WebView2 が必要です。対応する NVIDIA GPU で�
 モデルの重み、Live2D モデル、Python 環境、推論に必要な実行ファイルは別途用意してください。[配置先と起動手順](README.md#从源码运行) および [キャラクター設定](pet_voice/characters.py) を確認し、準備ができたらリポジトリのルートで次のコマンドを実行します。
 
 ```powershell
+# 初回のみオフライン言語判定ライブラリをインストール
+.\.petservice\Scripts\python.exe -m pip install lingua-language-detector==2.1.1
+
 .\.petservice\Scripts\python.exe -m pet_voice.server --chat --open
 ```
 
