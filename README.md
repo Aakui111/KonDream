@@ -77,7 +77,7 @@
 
 ```powershell
 # 首次运行前安装离线语言识别依赖
-.\.petservice\Scripts\python.exe -m pip install lingua-language-detector==2.1.1 wordfreq==3.1.1
+.\.petservice\Scripts\python.exe -m pip install lingua-language-detector==2.1.1 wordfreq==3.1.1 lemminflect==0.2.3
 
 # 启动主服务与聊天界面（默认端口 8876）
 .\.petservice\Scripts\python.exe -u -m pet_voice.server --chat --open

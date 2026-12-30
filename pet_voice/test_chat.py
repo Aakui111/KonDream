@@ -125,7 +125,8 @@ class ReplyTests(unittest.IsolatedAsyncioTestCase):
                 ("zh_ja", "今日はいい天気ですね。你好！"),
                 ("en_ja", "I am fine! 今日はいい天気だね。"),
                 ("en_ja", "I like it. Bonjour tout le monde!"),
-                ("en_ja", "She go to school every day."),
+                ("zh_ja", "今天很开心，Good morning!"),
+                ("ja", "元気だよ、How are you?"),
                 ("ja", "今日は晴れです。Hello!"),
             ]:
                 with self.subTest(lang=lang, text=text), self.assertRaises(HTTPException):
@@ -134,23 +135,43 @@ class ReplyTests(unittest.IsolatedAsyncioTestCase):
                 ("en_ja", "Yes, 白上吹雪!"), ("en_ja", "I like 大神澪!"),
                 ("en_ja", "She goes to school every day."),
                 ("zh_ja", "请问「おはよう」是什么意思？"),
+                ("zh_ja", "我喜欢《The Legend of Zelda》。"),
+                ("zh_ja", "我喜欢玩 Animal Crossing New Horizons。"),
+                ("ja", "『The Legend of Zelda』が好き！"),
                 ("en_ja", "What does “今日はいい天気ですね” mean?"),
             ]:
                 self.assertEqual(parse(response(text), True, lang)["reply"], text)
 
+    def test_agreement_repairs_preserve_ambiguous_verbs_and_quotes(self):
+        for parse, response in [(parse_reply, result), (parse_gemini_reply, gemini_result)]:
+            for original, expected in [
+                ("He like music.", "He likes music."),
+                ("She go to school every day.", "She goes to school every day."),
+                ("It fly away!", "It flies away!"),
+                ("He still likes you.", "He still likes you."),
+                ("It even works.", "It even works."),
+                ("She read it yesterday.", "She read it yesterday."),
+                ("She can sing.", "She can sing."),
+                ('He said “Hi! She go home.”', 'He said “Hi! She go home.”'),
+            ]:
+                with self.subTest(original=original):
+                    self.assertEqual(parse(response(original), True, "en_ja")["reply"], expected)
+
     async def test_opposite_greetings_keep_text_without_extra_request(self):
         req = SimpleNamespace(headers={"x-deepseek-key": "test", "x-gemini-key": "test"})
         for model, response in [("deepseek-flash", result), ("gemini-3.5-flash-lite", gemini_result)]:
-            for lang, raw, expected in [
-                ("en_ja", '{"en":"Good morning!","ja":"おやすみなさい。"}', "Good morning!"),
-                ("zh_ja", '{"zh":"晚安！","ja":"おはよう！"}', "晚安！"),
-                ("en_ja", '{"en":"Good morning!","ja":"おはよう！"}', "Good morning!"),
+            for lang, raw, expected, speech in [
+                ("en_ja", '{"en":"Good morning!","ja":"おやすみなさい。"}', "Good morning!", ""),
+                ("en_ja", '{"en":"Hey, good morning!","ja":"おやすみなさい。"}', "Hey, good morning!", ""),
+                ("en_ja", '{"en":"Good morning!","ja":"うん、おやすみなさい。"}', "Good morning!", ""),
+                ("zh_ja", '{"zh":"晚安！","ja":"おはよう！"}', "晚安！", ""),
+                ("en_ja", '{"en":"Good morning!","ja":"おはよう！"}', "Good morning!", "おはよう！"),
             ]:
                 data = Chat(language=lang, model=model, messages=["Hello"])
                 with patch.object(httpx.AsyncClient, "post", return_value=response(raw)) as api:
                     output = await send(data, req)
                     self.assertEqual(output["reply"], expected)
-                    self.assertEqual(output["speech"], "おはよう！" if lang == "en_ja" and "おはよう" in raw else "")
+                    self.assertEqual(output["speech"], speech)
                     self.assertEqual(api.call_count, 1)
 
     def test_short_and_mixed_replies(self):

@@ -2,7 +2,6 @@
 window.KonDreamMessages = {
   "设置保存失败，请检查本机服务和磁盘权限后重试。": ["Could not save settings. Check the local service and disk permissions, then retry.", "設定を保存できません。ローカルサービスと書き込み権限を確認して再試行してください。"],
   "回复语言不符，请重新发送。": ["The reply was not in English. Please resend.", "日本語の返信を取得できませんでした。再送してください。"],
-  "回复语法异常，请重新发送。": ["The reply contains a grammar error. Please resend.", "返信に文法上の誤りがあります。再送してください。"],
   "密钥无效，请检查设置。": ["Invalid API key. Check Settings.", "API キーが無効です。設定を確認してください。"],
   "保存密钥超时，请重试。": ["Saving the API key timed out. Please retry.", "キーの保存がタイムアウトしました。再試行してください。"],
   "无法保存密钥，请检查本机服务后重试。": ["Could not save the API key. Check the local service and retry.", "キーを保存できません。ローカルサービスを確認して再試行してください。"],

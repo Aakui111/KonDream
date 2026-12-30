@@ -481,7 +481,7 @@ def _frequencies(language: str):
 
 _HAN = re.compile(r"[一-鿿々]+")
 _KANA = re.compile(r"[ぁ-ゖァ-ヺ]")
-_CLAUSES = re.compile(r"[，,。！？!?；;：:\n]+|\.(?:\s|$)")
+_CLAUSES = re.compile(r"[，,、。！？!?；;：:\n]+|\.(?:\s|$)")
 
 
 def _known_compound(run: str, language: str) -> bool:
@@ -499,7 +499,7 @@ def _known_compound(run: str, language: str) -> bool:
 
 
 _SENTENCES = re.compile(r"[。！？!?；;\n]+|\.(?=\s|$)")
-_QUOTATIONS = re.compile(r'「[^」\n]+」|“[^”\n]+”|"[^"\n]+"|『[^』\n]+』')
+_QUOTATIONS = re.compile(r'「[^」\n]+」|“[^”\n]+”|"[^"\n]+"|『[^』\n]+』|《[^》\n]+》|〈[^〉\n]+〉')
 _LATIN_WORDS = re.compile(r"[A-Za-zÀ-ÖØ-öø-ÿ]+")
 
 
@@ -510,20 +510,33 @@ def _display_sentences(text: str):
     return [part.strip() for part in _SENTENCES.split(body) if part.strip()]
 
 
+def _looks_like_title(words):
+    # Preserve the spelling of embedded titles, including lower-case connectors.
+    return (len(words) >= 2 and words[0][0].isupper() and words[-1][0].isupper()
+            and all(w[0].isupper() or len(w) <= 3 for w in words))
+
+
 def _foreign_latin_sentence(part: str) -> bool:
-    words = _LATIN_WORDS.findall(part)
-    if not words:
-        return False
-    if _HAN.search(part) or _KANA.search(part):
-        return bool(re.search(r"\b[A-Za-z]+(?:\s+[A-Za-z]+){2,}\b", part))
-    return len(words) > 1 or _frequencies("en").get(words[0].lower(), 0) >= 1e-5
+    for index, clause in enumerate(_CLAUSES.split(part)):
+        words = _LATIN_WORDS.findall(clause)
+        if not words:
+            continue
+        if _HAN.search(clause) or _KANA.search(clause):
+            if len(words) >= 3 and not _looks_like_title(words):
+                return True
+        elif index == 0 and _looks_like_title(words) and (_HAN.search(part) or _KANA.search(part)):
+            # A leading title or form of address can be separated by a comma.
+            continue
+        elif len(words) > 1 or _frequencies("en").get(words[0].lower(), 0) >= 1e-5:
+            return True
+    return False
 
 
 def _japanese_reply(text: str) -> bool:
     if any(_foreign_latin_sentence(part) for part in _display_sentences(text)):
         return False
     found = False
-    for part in _CLAUSES.split(text):
+    for part in _CLAUSES.split("。".join(_display_sentences(text))):
         if _KANA.search(part):
             found = True
             # Kanji next to kana can be inflected stems or proper names.
@@ -542,8 +555,6 @@ def _japanese_reply(text: str) -> bool:
             if not all(_known_compound(run, "ja") for run in runs):
                 return False
             found = True
-        elif re.search(r"[A-Za-z]{2,}\s+[A-Za-z]{2,}", part):
-            return False
     return found
 
 
@@ -580,11 +591,60 @@ def _english_reply(text: str) -> bool:
     return _english_words(all_words)
 
 
-_AGREEMENT_ERROR = re.compile(
-    r"^(?:(?:he|she|it)\s+(?:am|are|have|do|go|don't)|"
-    r"(?:we|they|you)\s+(?:am|is|has|does|goes|doesn't)|"
-    r"i\s+(?:is|are|has|does|goes|doesn't))\b", re.I
+_SUBJECT_VERB = re.compile(
+    r"(?P<prefix>^|[.!?]\s+)(?P<subject>he|she|it|we|they|you|i)(?P<gap>\s+)"
+    r"(?P<verb>[a-z]+(?:['’]t)?)(?=\s|[.!?,;:]|$)", re.I
 )
+
+
+def _english_agreement(text: str) -> str:
+    """Only edit clear sentence-initial pronoun/verb pairs outside quotations."""
+    quotes = [match.span() for match in _QUOTATIONS.finditer(text)]
+
+    def correct(match):
+        if any(start <= match.start("subject") < end for start, end in quotes):
+            return match[0]
+        subject = match["subject"].lower()
+        singular = subject in {"he", "she", "it"}
+        original = match["verb"]
+        verb = original.lower().replace("’", "'")
+        if verb in {"am", "is", "are"}:
+            replacement = "is" if singular else "am" if subject == "i" else "are"
+        elif verb in {"don't", "doesn't"}:
+            replacement = "doesn't" if singular else "don't"
+        elif singular:
+            from lemminflect import getAllInflections, getAllLemmas
+            if "ADV" in getAllLemmas(verb):
+                return match[0]
+            forms = getAllInflections(verb, upos="VERB")
+            candidates = forms.get("VBZ", ())
+            # A base verb can also be a valid past tense, e.g. "She read it".
+            if len(candidates) != 1 or verb in forms.get("VBD", ()) or verb == "be":
+                return match[0]
+            replacement = candidates[0]
+        else:
+            replacement = {"has": "have", "does": "do", "goes": "go"}.get(verb, verb)
+        if replacement == verb or original.isupper():
+            return match[0]
+        if "’" in original:
+            replacement = replacement.replace("'", "’")
+        return match["prefix"] + match["subject"] + match["gap"] + replacement
+
+    return _SUBJECT_VERB.sub(correct, text)
+
+
+def _opening_greeting(text):
+    # Allow a short interjection or a name before the greeting, not a later topic.
+    parts = [part.strip().lower() for part in _CLAUSES.split(_QUOTATIONS.sub("", text))
+             if part.strip()]
+    for part in parts[:2]:
+        if part.startswith(("good morning", "早上好", "早安", "おはよう")):
+            return "morning"
+        if part.startswith(("good night", "goodnight", "good evening", "晚安", "晚上好", "おやすみ", "こんばんは")):
+            return "night"
+        if len(part) > 10 or len(part.split()) > 2:
+            break
+    return None
 
 
 def _check_voice_pair(result):
@@ -592,11 +652,8 @@ def _check_voice_pair(result):
     speech = result.get("speech")
     if not speech:
         return result
-    morning = r"^(?:good morning\b|早上好|早安|おはよう)"
-    night = r"^(?:good ?night\b|good evening\b|晚安|晚上好|おやすみ|こんばんは)"
-    text = result["reply"]
-    if any(re.match(a, text, re.I) and re.match(b, speech, re.I)
-           for a, b in ((morning, night), (night, morning))):
+    display, voice = _opening_greeting(result["reply"]), _opening_greeting(speech)
+    if display and voice and display != voice:
         return {**result, "speech": ""}
     return result
 
@@ -645,9 +702,7 @@ def _parse_content(reply, bilingual, provider="DeepSeek", language="zh_ja"):
             return {"reply": text.strip(), "speech": voice}
         elif not _english_reply(text):
             raise HTTPException(502, "回复语言不符，请重新发送。")
-        if any(_AGREEMENT_ERROR.match(part) for part in _display_sentences(text)):
-            raise HTTPException(502, "回复语法异常，请重新发送。")
-        return {"reply": text.strip(), "speech": spoken(voice) if isinstance(voice, str) else ""}
+        return {"reply": _english_agreement(text.strip()), "speech": spoken(voice) if isinstance(voice, str) else ""}
     if pair is None:
         zh_line = re.search(r"(?:^|\n)\s*(?:中文|zh)\s*[:：]\s*(.+)", reply, flags=re.I)
         if zh_line:

@@ -35,7 +35,7 @@ Windows 10 / 11 x64 と WebView2 が必要です。対応する NVIDIA GPU で�
 
 ```powershell
 # 初回のみオフライン言語判定ライブラリをインストール
-.\.petservice\Scripts\python.exe -m pip install lingua-language-detector==2.1.1 wordfreq==3.1.1
+.\.petservice\Scripts\python.exe -m pip install lingua-language-detector==2.1.1 wordfreq==3.1.1 lemminflect==0.2.3
 
 .\.petservice\Scripts\python.exe -m pet_voice.server --chat --open
 ```
