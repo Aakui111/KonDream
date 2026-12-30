@@ -12,7 +12,7 @@ Chat with **Shirakami Fubuki** and **Ookami Mio** in English, Japanese or Chines
 
 ## Change the interface language
 
-The language selector is available on the main branch. The v1.1.1 download predates this feature.
+The v1.1.2 portable release includes the language selector. In v1.1.1, check for updates in Settings, install the update, then close the old app and run `KonDream.exe` from the new folder.
 
 Open **设置** (Settings), select **English** under **界面语言** (Language), then click **Save**. The change applies to Voice Studio too. Press Esc to discard the preview. The app remembers your choice on restart.
 
