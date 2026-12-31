@@ -56,6 +56,7 @@ STATIC = Path(__file__).with_name("web")
 AVATAR = ROOT / "live2d"
 OUTFITS = ALL_OUTFITS
 CANNED = DEFAULT_CANNED
+MAX_SUMMARY_BYTES = 2 * 1024 * 1024
 Emotion = Literal["neutral", "happy", "gentle", "playful", "surprised"]
 
 
@@ -685,6 +686,12 @@ def make_app(
                 ctype = request.headers.get("content-type", "").split(";")[0].strip().lower()
                 if not (ctype == "application/octet-stream" or ctype.startswith("audio/")):
                     return JSONResponse({"detail": "请使用 audio/* 或 application/octet-stream 上传音频。"}, status_code=415)
+            elif request.url.path == "/chat/memory/summarize":
+                # Carries up to 200 stored messages, far more than one chat turn.
+                if not length.isdecimal() or len(length) > 7 or int(length) > MAX_SUMMARY_BYTES:
+                    return JSONResponse({"detail": "对话内容过大，无法生成记忆。"}, status_code=413)
+                if request.headers.get("content-type", "").split(";")[0] != "application/json":
+                    return JSONResponse({"detail": "需要 application/json。"}, status_code=415)
             else:
                 if not length.isdecimal() or len(length) > 5 or int(length) > 16384:
                     return JSONResponse({"detail": "请求体最大为 16 KiB，请提供 Content-Length。"}, status_code=413)

@@ -204,6 +204,7 @@ class HistoryMessage(BaseModel):
 class HistorySave(BaseModel):
     title: str | None = Field(default=None, max_length=64)
     character: CharacterId | None = None
+    start: int = Field(default=0, ge=0)
     messages: list[HistoryMessage] = Field(max_length=200)
 
 
@@ -231,6 +232,7 @@ async def history_put(cid: str, data: HistorySave):
         [m.model_dump(exclude_none=True) for m in data.messages],
         title=data.title,
         character=data.character,
+        start=data.start,
     )
     return saved
 
@@ -246,6 +248,7 @@ class MemorySummarize(BaseModel):
     conv_id: str = Field(min_length=4, max_length=64)
     model: Literal["deepseek-flash", "gemini-3.5-flash-lite"] = "deepseek-flash"
     character: CharacterId = "fubuki"
+    start: int = Field(default=0, ge=0)
     messages: list[HistoryMessage] = Field(min_length=1, max_length=200)
 
 
@@ -325,12 +328,15 @@ async def _summarize_messages(
 async def memory_summarize(data: MemorySummarize, request: Request):
     if not valid_id(data.conv_id):
         raise HTTPException(400, "无效的对话 ID。")
-    total = len(data.messages)
+    # Cursors count from the first message of the conversation, sent or not.
+    total = data.start + len(data.messages)
     if not needs_summary(data.conv_id, total):
         return {"created": False, "cursor": get_cursor(data.conv_id)}
-    start = get_cursor(data.conv_id)
+    start = max(get_cursor(data.conv_id), data.start)
     end = start + SUMMARY_EVERY_MESSAGES
-    chunk = data.messages[start:end]
+    if end > total:
+        return {"created": False, "cursor": get_cursor(data.conv_id)}
+    chunk = data.messages[start - data.start:end - data.start]
     persona = _persona(data.character)
     transcript = "\n".join(f"{'用户' if m.role == 'user' else persona['speaker']}: {m.text}" for m in chunk)
     summary = await _summarize_messages(transcript, data.model, request, persona["summary_prompt"], is_import=False)
