@@ -457,27 +457,32 @@ function interactionText(line){
   const lang=document.documentElement.lang;
   return (lang==='ja'?line.ja:lang==='en'?line.en:null)||line.zh;
 }
-function pickLine(key,list){
+function pickLineIndex(key,list){
   let idx=Math.floor(Math.random()*list.length);
   if(list.length>1&&idx===lastPick[key])idx=(idx+1)%list.length;
-  lastPick[key]=idx;
-  return list[idx];
+  return idx;
 }
 function playTransientSpeech(key,list,{think=false,fade=true,fromUserGesture=false,revealOnStart=false,minStartAt=0,enterClass=''}={}){
   if(!Array.isArray(list)||!list.length)return;
-  const line=pickLine(key,list);
+  const idx=pickLineIndex(key,list);
+  const line=list[idx];
+  // A cancelled or skipped synthesis must not consume a first-outfit greeting.
+  const showLine=()=>{
+    lastPick[key]=idx;
+    const row=add(line.zh,false,line.ja,line);
+    if(enterClass)row.classList.add(enterClass);
+    return row;
+  };
   if(busy||modelWarming||!bootedUI){
     if(!fade){
       if(modelWarming&&bootedUI&&!busy){
         const token=newChatToken;
         setTimeout(()=>{
           if(token!==newChatToken||busy||pendingCharSwitch)return;
-          const row=add(line.zh,false,line.ja,line);
-          if(enterClass)row.classList.add(enterClass);
+          showLine();
         },160);
       }else{
-        const row=add(line.zh,false,line.ja,line);
-        if(enterClass)row.classList.add(enterClass);
+        showLine();
       }
     }
     return;
@@ -485,8 +490,7 @@ function playTransientSpeech(key,list,{think=false,fade=true,fromUserGesture=fal
   let row=null, bubble=null;
   const ensureRow=()=>{
     if(!row){
-      row=add(line.zh,false,line.ja,line);
-      if(enterClass)row.classList.add(enterClass);
+      row=showLine();
       bubble=row.firstElementChild;
       if(fade) transientTimers.set(row,null);
     }

@@ -924,16 +924,13 @@ def make_app(
         return FileResponse(STATIC / "bgm.js", media_type="text/javascript")
 
     def _bgm_payload(items=None):
-        def theme_url(character):
-            for ext in ("ogg", "mp3", "wav", "m4a", "flac"):
-                filename = f"{character}_theme.{ext}"
-                if (STATIC / "theme" / "bgm" / filename).is_file():
-                    return f"/theme/bgm/{filename}"
-            return None
-
+        themes = {}
+        for spec in CHARACTERS.values():
+            music = spec.theme_music(STATIC / "theme" / "bgm")
+            themes[spec.id] = f"/theme/bgm/{music.name}" if music else None
         return {
-            "mio_theme_url": theme_url("mio"),
-            "sora_theme_url": theme_url("sora"),
+            "theme_urls": themes,
+            **{f"{key}_theme_url": url for key, url in themes.items()},
             "items": list_bgms() if items is None else items,
             "removed_builtins": list_hidden_builtins(),
             "hidden_builtins": count_hidden_builtins(),

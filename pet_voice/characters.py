@@ -225,12 +225,20 @@ class CharacterSpec:
     voice_config: Path
     voice_model: Path
     voice_reference: Path
+    voice_latent: Path
     voice_adapter: str
     warmup_greeting: str = GREETING
     warmup_phrase: str = "おはよう！"
     greeting_ja: str = ""
     welcome_back_ja: tuple[str, ...] = ()
     canned_phrases: tuple[str, ...] = field(default=DEFAULT_CANNED)
+
+    def theme_music(self, folder: Path) -> Path | None:
+        for ext in ("ogg", "mp3", "wav", "m4a", "flac"):
+            path = folder / f"{self.id}_theme.{ext}"
+            if path.is_file():
+                return path
+        return None
 
 
 CHARACTERS: dict[str, CharacterSpec] = {
@@ -252,6 +260,7 @@ CHARACTERS: dict[str, CharacterSpec] = {
         },
         voice_config=_RUNTIME / "config.yaml",
         voice_model=ROOT / "outputs" / "fubuki_rust_lora_3000_merged" / "Irodori-TTS-v5-Small" / "model.safetensors",
+        voice_latent=ROOT / "datasets/fubuki_round1/latents/003.pt",
         voice_reference=ROOT / "outputs" / "fubuki_round6_rust_bf16_merged_fixed" / "reference_003_reconstructed.wav",
         voice_adapter="fubuki_rust_lora_3000 (merged)",
         warmup_phrase="おはよう！",
@@ -282,6 +291,7 @@ CHARACTERS: dict[str, CharacterSpec] = {
         },
         voice_config=_RUNTIME / "config_mio.yaml",
         voice_model=ROOT / "outputs" / "mio_rust_lora_3000_merged" / "Irodori-TTS-v5-Small" / "model.safetensors",
+        voice_latent=ROOT / "datasets/mio_round1/latents/022.pt",
         voice_reference=ROOT / "outputs" / "mio_rust_lora_3000_merged" / "reference_mio.wav",
         voice_adapter="mio_rust_lora_3000 (merged)",
         warmup_phrase="おはよう！",
@@ -312,6 +322,7 @@ CHARACTERS: dict[str, CharacterSpec] = {
                  "00001_003": "梦幻之露", "00001_004": "薰衣草甜雅俏丽"},
         voice_config=_RUNTIME / "config_sora.yaml",
         voice_model=SORA_DIR / "Irodori-TTS-v5-Small" / "model.safetensors",
+        voice_latent=ROOT / "datasets/sora_round1/latents/101.pt",
         voice_reference=SORA_DIR / "reference_sora.wav",
         voice_adapter="sora_rust_lora_3000 (merged)",
         warmup_greeting=SORA_GREETING, greeting_ja=SORA_GREETING,
@@ -383,7 +394,10 @@ def character_catalog(avatar_root: Path | None = None) -> list[dict]:
     root = avatar_root or (ROOT / "live2d")
     items = []
     for spec in CHARACTERS.values():
-        voice_ready = spec.voice_model.is_file() or (spec.voice_model.parent / "compact.safetensors").is_file()
+        compact_ready = all((spec.voice_model.parent / name).is_file()
+                            for name in ("compact.safetensors", "header.bin"))
+        weights_ready = spec.voice_model.is_file() or compact_ready
+        voice_ready = weights_ready and spec.voice_reference.is_file() and spec.voice_config.is_file()
         models_root = root / spec.id / "models"
         if not models_root.is_dir() and spec.id == DEFAULT_CHARACTER:
             models_root = root / "models"
@@ -393,6 +407,7 @@ def character_catalog(avatar_root: Path | None = None) -> list[dict]:
             "name": spec.name,
             "speaker": spec.speaker,
             "voice_ready": voice_ready,
+            "cpu_assets_ready": weights_ready and spec.voice_latent.is_file(),
             "live2d_ready": live2d_ready,
         })
     return items

@@ -93,7 +93,7 @@ class ReplyTests(unittest.IsolatedAsyncioTestCase):
     async def test_ui_reply_language(self):
         req = SimpleNamespace(headers={"x-deepseek-key": "test", "x-gemini-key": "test"})
         for model, response in [("deepseek-flash", result), ("gemini-3.5-flash-lite", gemini_result)]:
-            for character in ("fubuki", "mio"):
+            for character in ("fubuki", "mio", "sora"):
                 for language, raw, expected in [
                     ("zh_ja", '{"zh":"你好！","ja":"こんにちは！"}', "你好！"),
                     ("en_ja", '{"en":"Hello!","ja":"こんにちは！"}', "Hello!"),

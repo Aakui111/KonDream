@@ -198,8 +198,9 @@
     const shared = !url && theme?.defaultBgmTrack;
     if (shared && (track?.id === 'builtin_fubuki_theme' || track?.id === shared)) {
       const id = track.id === shared ? 'builtin_fubuki_theme' : shared;
-      const song = FALLBACK_TRACKS.find(item => item.id === id);
-      if (song && tracks.some(item => item.id === id)) return {...track, name: song.name, url: song.url};
+      // A hidden song still owns its slot. Removing it must not remap the other slot.
+      const song = tracks.find(item => item.id === id) || removedBuiltins.find(item => item.id === id);
+      if (song) return {...track, name: song.name, url: song.url};
     }
     return track;
   }
@@ -677,7 +678,10 @@
       const res = await fetch('/bgm/list');
       if (res.ok) {
         const data = await res.json();
-        themeUrls = {mio: data.mio_theme_url, sora: data.sora_theme_url};
+        themeUrls = data.theme_urls ?? Object.fromEntries(
+          Object.entries(data).filter(([key]) => key.endsWith('_theme_url'))
+            .map(([key, url]) => [key.slice(0, -'_theme_url'.length), url])
+        );
         if (Array.isArray(data.items)) {
           tracks = data.items;
         }
@@ -697,6 +701,7 @@
     }
     renderLists();
     syncControls();
+    if (enabled && !audio.paused && tracks.length) await playCurrent();
   }
 
   audio.addEventListener('ended', () => {

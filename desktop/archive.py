@@ -6,6 +6,8 @@ app=root/'KonDream-Lite'
 tmp=root/(app.name+'-win64.partial')
 with ZipFile(tmp,'x',allowZip64=True,compression=ZIP_DEFLATED,compresslevel=1) as z:
     for p in app.rglob('*'):
+        if '.voice_cache' in p.parts or '__pycache__' in p.parts:
+            continue
         if not p.is_file() or p.suffix in ('.log','.pyc','.o','.partial') or p.name in ('model.safetensors','check.txt','KonDream.error.txt','.env'):
             continue
         z.write(p,p.relative_to(root),compress_type=ZIP_STORED if p.suffix=='.png' else ZIP_DEFLATED,compresslevel=5 if p.suffix!='.png' else None)

@@ -409,6 +409,73 @@ class TurnTests(unittest.IsolatedAsyncioTestCase):
 
 
 class AccelerationTests(unittest.IsolatedAsyncioTestCase):
+    def test_python_worker_dispatches_character_to_both_backends(self):
+        import os
+        import sys
+        from pathlib import Path
+        from unittest.mock import MagicMock, patch
+        from . import gpu_fallback, worker
+
+        for cpu in (True, False):
+            pipe = MagicMock()
+            pipe.recv.return_value = ("close", ())
+            factory = MagicMock()
+            factory.return_value.info = {}
+            with (patch.object(gpu_fallback, "runtime_root", return_value=Path.cwd()),
+                  patch.object(gpu_fallback, "gpu_voice_class", return_value=factory),
+                  patch.object(gpu_fallback, "enable_fast_cpu"),
+                  patch.object(sys, "path", sys.path.copy()), patch.dict(os.environ)):
+                worker._serve(pipe, None, cpu, 2, True, False, not cpu, "sora")
+                self.assertEqual(factory.call_args.kwargs["character"], "sora")
+                self.assertEqual(pipe.send.call_args.args[0][0], "ok")
+
+    def test_registered_character_portable_assets(self):
+        from dataclasses import replace
+        from pathlib import Path
+        from tempfile import TemporaryDirectory
+        from unittest.mock import patch
+        from desktop.package import stage_character
+        from .characters import CHARACTERS, character_catalog
+        from .gpu_backup.engine import voice_assets
+
+        self.assertEqual(len({s.voice_latent for s in CHARACTERS.values()}), len(CHARACTERS))
+        with TemporaryDirectory() as folder:
+            root = Path(folder)
+            out = root / "app"
+            spec = replace(CHARACTERS["sora"], id="guest", voice_config=root / "config_guest.yaml",
+                           voice_model=root / "guest/model.safetensors", voice_reference=root / "ref.wav",
+                           voice_latent=root / "speaker.pt")
+            (root / "guest/tokenizer").mkdir(parents=True)
+            (root / "guest/tokenizer/config.json").write_text("{}")
+            header = json.dumps({"test": {"dtype": "F32", "shape": [1], "data_offsets": [0, 4]}}).encode()
+            spec.voice_model.write_bytes(len(header).to_bytes(8, "little") + header + bytes(4))
+            spec.voice_config.touch()
+            spec.voice_reference.touch()
+            with self.assertRaises(FileNotFoundError):
+                stage_character(spec, out, root)
+            spec.voice_latent.write_bytes(b"guest")
+            stage_character(spec, out, root)
+            self.assertEqual((out / "speaker.pt").read_bytes(), b"guest")
+            self.assertTrue((out / "ref.wav").is_file())
+            self.assertTrue((out / "guest/header.bin").is_file())
+            self.assertTrue((out / "guest/tokenizer/config.json").is_file())
+            self.assertFalse((out / "guest/model.safetensors").exists())
+            portable = replace(spec, voice_model=out / "guest/model.safetensors", voice_latent=out / "speaker.pt")
+            with patch.dict(CHARACTERS, guest=portable):
+                self.assertEqual(voice_assets("guest"), (portable, out / "guest/compact.safetensors"))
+                with self.assertRaises(ValueError):
+                    voice_assets("unregistered")
+                def guest_status():
+                    return next(row for row in character_catalog() if row["id"] == "guest")
+                self.assertTrue(guest_status()["voice_ready"])
+                self.assertTrue(guest_status()["cpu_assets_ready"])
+                portable.voice_latent.unlink()
+                self.assertFalse(guest_status()["cpu_assets_ready"])
+                with self.assertRaises(FileNotFoundError):
+                    voice_assets("guest")
+                (out / "guest/header.bin").unlink()
+                self.assertFalse(guest_status()["voice_ready"])
+
     def test_prefs_store_fallback_merge_and_atomic_write(self):
         from pathlib import Path
         from tempfile import TemporaryDirectory
