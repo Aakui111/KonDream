@@ -330,26 +330,76 @@
       aboutNote: '角色「时乃空」及《hololive Dreams》相关素材版权归 COVER Corporation / hololive production 所有，本项目仅作非商业学习交流。',
       live2dAvailable: true,
       outfits: [],
-      greeting: {zh:'空友好！我是时乃空！今天过得怎么样？',ja:'こんそら！ときのそらです！今日はどんな一日だった？',en:"Konsora! It’s Tokino Sora! How was your day?"},
+      greeting: {zh:'空友你好！我是时乃空！今天过得怎么样？',ja:'こんそら！ときのそらです！今日はどんな一日だった？',en:"Konsora! It’s Tokino Sora! How was your day?"},
       welcomeBackLines: [
         {zh:'欢迎回来！我刚好练完琴哦！',ja:'おかえり！ちょうどピアノの練習が終わったところだよ！',en:'Welcome back! I just finished practicing piano!'},
         {zh:'欢迎回来！今天也辛苦啦！',ja:'おかえり！今日もお疲れさま！',en:'Welcome back! You worked hard today!'},
+        {zh:'啊，回来啦！我有件事想跟你说！',ja:'あっ、おかえり！聞いてほしいことがあるんだ！',en:'Oh, welcome back! I’ve got something to tell you!'},
+        {zh:'欢迎回来！今天就慢慢聊吧。',ja:'おかえり！今日はのんびりお話ししようか。',en:'Welcome back! Let’s take our time and chat today.'},
       ],
       newChatLines: [
         {zh:'最近有没有哪首歌，让你忍不住跟着哼呀？',ja:'最近、つい口ずさんじゃう曲ってある？',en:'Is there a song you keep humming lately?'},
         {zh:'今天想聊些什么呢？我听着哦。',ja:'今日は何を話そうか？聞かせてね。',en:'What’s on your mind today? I’m listening.'},
+        {zh:'咦，刚才想说什么来着？嘿嘿，你先说吧！',ja:'あれ、何を話そうとしたんだっけ？ふふっ、先にどうぞ！',en:'Wait, what was I about to say? Hehe, you go first!'},
+        {zh:'如果今天能多出一小时，你会拿来做什么呀？',ja:'今日があと一時間長かったら、何をしたい？',en:'If you had one extra hour today, what would you do with it?'},
       ],
       resumeChatLines: [
         {zh:'啊，我想起来了！接着上次的聊吧。',ja:'あ、思い出した！この前の続きを話そう！',en:'Oh, I remember! Let’s pick up where we left off.'},
+        {zh:'后来怎么样了？我还惦记着呢。',ja:'あれからどうなったの？気になってたんだ。',en:'What happened next? I’ve been wondering about that.'},
+        {zh:'嗯嗯，你慢慢说，我听着呢。',ja:'うんうん、ゆっくりでいいよ。聞いてるからね。',en:'Mm-hmm. Take your time, I’m listening.'},
       ],
       outfitChangeLines: [
         {zh:'换好啦！这身衣服适合唱哪首歌呢？',ja:'着替えたよ！この衣装なら、どの曲が合うかな？',en:'All changed! Which song would suit this outfit?'},
         {zh:'怎么样？转个圈给你看看吧！',ja:'どうかな？くるっと回ってみようか！',en:'How do I look? Shall I give it a twirl?'},
       ],
+      outfitLines: {
+        '00001_001': {zh:'果然，系好这条红领结就想上台了！',ja:'やっぱりこの赤いリボンを結ぶと、ステージに立ちたくなるね！',en:'Tying this red bow always makes me want to get on stage!'},
+        '00001_002': {zh:'快看快看，把蓝天穿在身上啦！',ja:'見て見て、青空を着てみたよ！',en:'Look, look! I’m wearing the blue sky!'},
+        '00001_003': {zh:'你数数看，这身衣服里藏了几颗星星？',ja:'この衣装に星がいくつ隠れてるか、数えてみて？',en:'Can you count the stars hidden in this outfit?'},
+        '00001_004': {zh:'这身淡紫色好温柔呀。想弹首安静的曲子了。',ja:'この薄紫、優しい色だね。静かな曲を弾きたくなっちゃった。',en:'This soft lavender makes me want to play something quiet.'},
+      },
       touchLines: {
-        head: [{zh:'嘿嘿，头发翘起来了吗？',ja:'えへへ、寝ぐせついてた？',en:'Hehe, was my hair sticking up?',pose:'smile'}],
-        arms: [{zh:'来，跟我一起打拍子！',ja:'さあ、一緒にリズムをとろう！',en:'Come on, clap along with me!',pose:'joy'}],
-        body: [{zh:'嗯？你叫我吗？',ja:'ん？わたしのこと呼んだ？',en:'Hm? Did you call me?',pose:'smile'}],
+        hairpin: [
+          {zh:'咦，发饰歪了吗？帮我看看！',ja:'あれ、髪飾りがずれちゃった？ちょっと見てくれる？',en:'Oh, is my hair clip crooked? Can you check?',pose:'question'},
+          {zh:'嘿嘿，连这个小细节都注意到啦！',ja:'ふふっ、こんなところまで気づいてくれたんだ！',en:'Hehe, you noticed that little detail!',pose:'joy'},
+          {zh:'一转头就会晃哦，快看快看！',ja:'こっちを向くと揺れるんだよ。見て見て！',en:'Look, it sways when I turn my head!',pose:'smile'},
+        ],
+        head: [
+          {zh:'嘿嘿，头发翘起来了吗？',ja:'えへへ、寝ぐせついてた？',en:'Hehe, was my hair sticking up?',pose:'smile'},
+          {zh:'今天轮到我被夸了？有点害羞呀。',ja:'今日はわたしが褒められる番？ちょっと照れるなあ。',en:'My turn to get praised? Now I’m a little shy.',pose:'shy'},
+          {zh:'嗯，好安心。就这样歇一会儿吧。',ja:'うん、ほっとするね。このまま少し休もうか。',en:'Mm, that’s soothing. Let’s rest for a bit.',pose:'smile'},
+        ],
+        cheek: [
+          {zh:'唔，戳脸的话我会笑场啦！',ja:'もう、ほっぺをつつかれると笑っちゃうよ！',en:'Hey, I can’t keep a straight face if you poke my cheek!',pose:'joy'},
+          {zh:'咦，脸上沾了什么吗？在哪儿呀？',ja:'えっ、ほっぺに何かついてる？どこどこ？',en:'Is there something on my cheek? Where?',pose:'surprise'},
+        ],
+        mouth: [
+          {zh:'啊——啊——试听完毕！听得清吗？',ja:'あー、あー、マイクテスト！ちゃんと聞こえる？',en:'Ah, ah, mic check! Can you hear me?',pose:'smile'},
+          {zh:'嘘，是要说悄悄话吗？',ja:'しーっ、内緒のお話かな？',en:'Shh, is it a secret?',pose:'question'},
+          {zh:'预备，一起说，努努！',ja:'せーの、ぬんぬん！',en:'Ready? Together now, nun-nun!',pose:'joy'},
+        ],
+        ribbon: [
+          {zh:'蝴蝶结系得怎么样？今天一次就成功啦！',ja:'リボン、きれいに結べてる？今日は一回でできたよ！',en:'How’s my bow? I got it on the first try today!',pose:'doya'},
+          {zh:'这里要是再加一颗星星，会不会太多啦？',ja:'ここにもう一つ星をつけたら、多すぎるかな？',en:'Would one more star here be too much?',pose:'question'},
+        ],
+        arms: [
+          {zh:'来，跟我一起打拍子！',ja:'さあ、一緒にリズムをとろう！',en:'Come on, clap along with me!',pose:'joy'},
+          {zh:'手臂伸直，向上——呼，舒服多了！',ja:'腕をまっすぐ上に伸ばして、ふう、すっきりした！',en:'Arms straight up and stretch… Ah, much better!',pose:'smile'},
+        ],
+        hands: [
+          {zh:'来击掌吧！一、二！',ja:'ハイタッチしよう！せーの！',en:'High five! Ready, go!',pose:'joy'},
+          {zh:'那就说好啦，拉钩哦！',ja:'じゃあ約束だよ。指切りしよう！',en:'Then it’s a promise. Pinky swear!',pose:'smile'},
+          {zh:'紧张吗？握一下手，一起深呼吸吧。',ja:'緊張してる？手をつないで、一緒に深呼吸しよう。',en:'Nervous? Take my hand and let’s breathe together.',pose:'smile'},
+        ],
+        body: [
+          {zh:'嗯？你叫我吗？',ja:'ん？わたしのこと呼んだ？',en:'Hm? Did you call me?',pose:'question'},
+          {zh:'啊，等一下！我又把水瓶当成话筒了。',ja:'あっ、待って！また水のボトルをマイクと間違えちゃった。',en:'Oh, wait! I mistook my water bottle for the mic again.',pose:'surprise'},
+          {zh:'刚好休息一下。你也来坐坐吧！',ja:'ちょうど休憩中だよ。こっちに座って！',en:'I’m on a little break. Come sit with me!',pose:'smile'},
+        ],
+        skirt: [
+          {zh:'转圈的时候裙摆会散开，像花一样哦！',ja:'くるっと回ると、スカートがお花みたいに広がるよ！',en:'When I spin, the skirt opens up like a flower!',pose:'joy'},
+          {zh:'慢一点啦，小心踩到裙摆哦！',ja:'ゆっくりね。裾を踏まないように気をつけて！',en:'Easy there! Watch out for the hem!',pose:'surprise'},
+        ],
       },
       importCopy: {
         user:{

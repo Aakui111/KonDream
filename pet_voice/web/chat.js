@@ -521,7 +521,15 @@ function playTransientSpeech(key,list,{think=false,fade=true,fromUserGesture=fal
   if(line.pose)p.pose=line.pose;
   speak(line.ja,p,interactionText(line));
 }
-window.addEventListener('outfit-changed',()=>playTransientSpeech('outfit',activeTheme()?.outfitChangeLines||[],{think:false,fade:true,fromUserGesture:true,revealOnStart:true}));
+window.addEventListener('outfit-changed',()=>{
+  const theme=activeTheme();
+  const outfitId=window.avatarView?.getBounds()?.file?.split('/').pop().split('.')[0];
+  const specific=theme?.outfitLines?.[outfitId];
+  const key=specific?`outfit:${theme.id}:${outfitId}`:'outfit';
+  let lines=theme?.outfitChangeLines||[];
+  if(specific)lines=lastPick[key]===undefined?[specific]:[specific,...lines];
+  playTransientSpeech(key,lines,{think:false,fade:true,fromUserGesture:true,revealOnStart:true});
+});
 window.addEventListener('avatar-touched',e=>{
   const part=e.detail?.part;
   const map=activeTheme()?.touchLines||{};

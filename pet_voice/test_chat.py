@@ -495,6 +495,20 @@ class ReplyTests(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(spoken("Hello world"), "")
         self.assertEqual(spoken("[tag]コンコン"), "")
 
+    def test_sora_member_hints_and_persona(self):
+        from .chat import _dialog_prompt, _persona, member_hint
+
+        for name, nickname in [("星街彗星", "彗酱"), ("Suisei", "彗酱"), ("みこち", "巫女亲"),
+                               ("Roboco", "萝卜亲"), ("宝钟玛琳", "玛琳酱"), ("AZKi", "あずちゃん")]:
+            self.assertIn(nickname, member_hint(name, "sora"))
+        self.assertEqual(member_hint("今天要去图书馆", "sora"), "")
+        self.assertNotIn("巫女亲", member_hint("みこち", "mio"))
+        for language in ("zh", "zh_ja", "en_ja", "ja"):
+            prompt = _dialog_prompt(_persona("sora"), language)
+            self.assertIn("ぬんぬん", prompt)
+            self.assertIn("そらとも", prompt)
+            self.assertNotIn("澪妈妈", prompt)
+
     async def test_sora_character_isolation(self):
         from . import history_store
         from .characters import CHARACTERS
