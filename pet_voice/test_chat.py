@@ -29,6 +29,27 @@ def result(content,reason="stop"):
     return httpx.Response(200,json={"choices":[{"finish_reason":reason,"message":{"content":content}}]})
 
 class ReplyTests(unittest.IsolatedAsyncioTestCase):
+    def assert_linux_manual_command(self, server_mod, command, root, port, executable, message=""):
+        import shlex
+
+        env = server_mod._linux_tui_environment(root, port)
+        env_keys = (
+            "HOME", "TMPDIR", "TMP", "TEMP", "XDG_CONFIG_HOME", "XDG_DATA_HOME",
+            "XDG_STATE_HOME", "XDG_CACHE_HOME", "PIP_CACHE_DIR", "UV_CACHE_DIR",
+            "PYTHONPYCACHEPREFIX", "PYTHONPATH", "PYTHONUTF8", "PET_VOICE_SERVICE_URL",
+        )
+        expected_argv = [
+            "env",
+            *(f"{key}={env[key]}" for key in env_keys),
+            executable,
+            "-B", "-X", "utf8", "-u",
+            str(root / "tools" / "start_voice_tui.py"),
+        ]
+        self.assertTrue(command)
+        self.assertEqual(shlex.split(command), expected_argv)
+        if message:
+            self.assertNotIn(message, command)
+
     def setUp(self):
         root = Path(self.enterContext(project_tempdir()))
         self.enterContext(patch.object(memory_store, 'STORE_PATH', root/'memory.json'))
@@ -482,6 +503,7 @@ class ReplyTests(unittest.IsolatedAsyncioTestCase):
     async def test_open_tui_route_uses_linux_terminal_and_service_port(self):
         from pathlib import Path
         from . import server as server_mod
+        executable = server_mod.sys.executable
         transport = httpx.ASGITransport(app=server_mod.make_app(chat_only=True))
         with project_tempdir() as raw:
             root = Path(raw)
@@ -501,10 +523,9 @@ class ReplyTests(unittest.IsolatedAsyncioTestCase):
             self.assertEqual(response.json()["mode"], "launch-requested")
             self.assertFalse(response.json()["confirmed_open"])
             self.assertEqual(response.json()["port"], 8876)
-            self.assertIn("HOME=", response.json()["manual_command"])
-            self.assertIn("XDG_CONFIG_HOME=", response.json()["manual_command"])
-            self.assertIn("XDG_STATE_HOME=", response.json()["manual_command"])
-            self.assertNotRegex(response.json()["manual_command"], r"[\u3400-\u9fff]")
+            self.assert_linux_manual_command(
+                server_mod, response.json()["manual_command"], root, 8876, executable,
+            )
             command = mock_popen.call_args.args[0]
             self.assertEqual(command[:2], ["/usr/bin/x-terminal-emulator", "-e"])
             self.assertEqual(command[2], server_mod.sys.executable)
@@ -521,6 +542,7 @@ class ReplyTests(unittest.IsolatedAsyncioTestCase):
     async def test_open_tui_without_graphical_session_returns_manual_command(self):
         from pathlib import Path
         from . import server as server_mod
+        executable = "/home/user/中文 目录/python3"
         transport = httpx.ASGITransport(app=server_mod.make_app(chat_only=True))
         with project_tempdir() as raw:
             root = Path(raw)
@@ -530,6 +552,7 @@ class ReplyTests(unittest.IsolatedAsyncioTestCase):
             async with httpx.AsyncClient(transport=transport, base_url="http://127.0.0.1:8876") as client:
                 with patch.object(server_mod, "ROOT", root), \
                      patch.object(server_mod, "_is_windows", return_value=False), \
+                     patch.object(server_mod.sys, "executable", executable), \
                      patch.dict("os.environ", {"DISPLAY": "", "WAYLAND_DISPLAY": ""}), \
                      patch.object(server_mod, "_linux_graphical_session_available", return_value=False), \
                      patch("pet_voice.server.subprocess.Popen") as mock_popen:
@@ -537,15 +560,20 @@ class ReplyTests(unittest.IsolatedAsyncioTestCase):
             self.assertEqual(response.status_code, 409)
             self.assertEqual(response.json()["reason"], "no_graphical_session")
             self.assertIn("图形显示会话", response.json()["message"])
-            self.assertIn("start_voice_tui.py", response.json()["manual_command"])
-            self.assertIn("PET_VOICE_SERVICE_URL=http://127.0.0.1:8876", response.json()["manual_command"])
-            self.assertIn("HOME=", response.json()["manual_command"])
-            self.assertNotRegex(response.json()["manual_command"], r"[\u3400-\u9fff]")
+            self.assert_linux_manual_command(
+                server_mod,
+                response.json()["manual_command"],
+                root,
+                8876,
+                executable,
+                response.json()["message"],
+            )
             mock_popen.assert_not_called()
 
     async def test_open_tui_without_terminal_returns_manual_command(self):
         from pathlib import Path
         from . import server as server_mod
+        executable = server_mod.sys.executable
         transport = httpx.ASGITransport(app=server_mod.make_app(chat_only=True))
         with project_tempdir() as raw:
             root = Path(raw)
@@ -563,12 +591,20 @@ class ReplyTests(unittest.IsolatedAsyncioTestCase):
             self.assertEqual(response.status_code, 409)
             self.assertEqual(response.json()["reason"], "no_terminal")
             self.assertIn("未找到可用的终端", response.json()["message"])
-            self.assertIn("start_voice_tui.py", response.json()["manual_command"])
+            self.assert_linux_manual_command(
+                server_mod,
+                response.json()["manual_command"],
+                root,
+                8876,
+                executable,
+                response.json()["message"],
+            )
             mock_popen.assert_not_called()
 
     async def test_open_tui_launch_failure_keeps_manual_command_separate(self):
         from pathlib import Path
         from . import server as server_mod
+        executable = server_mod.sys.executable
 
         with project_tempdir() as raw:
             root = Path(raw)
@@ -587,8 +623,14 @@ class ReplyTests(unittest.IsolatedAsyncioTestCase):
             self.assertEqual(response.status_code, 500)
             self.assertEqual(response.json()["reason"], "launch_failed")
             self.assertIn("terminal failed", response.json()["message"])
-            self.assertIn("start_voice_tui.py", response.json()["manual_command"])
-            self.assertNotRegex(response.json()["manual_command"], r"[\u3400-\u9fff]")
+            self.assert_linux_manual_command(
+                server_mod,
+                response.json()["manual_command"],
+                root,
+                8876,
+                executable,
+                response.json()["message"],
+            )
 
     def test_tui_script_validation_rejects_root_tools_and_script_symlinks(self):
         import os
