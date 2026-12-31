@@ -2,13 +2,13 @@
 
 **简体中文** · [English](README.en.md) · [日本語](README.ja.md)
 
-**用中文、英文或日文和白上吹雪、大神澪聊天，听她们用日语回应。**
+**用中文、英文或日文和白上吹雪、大神澪、时乃空聊天，听她们用日语回应。**
 
 云端回复的文字跟随界面语言，日语配音由本机实时合成。想再听一遍，点一下气泡就能重播。
 
-从吹雪切换到澪，桌面上的角色、声音和界面配色也会一起变换。两位角色会分别记住你选的服装，下次见面时依然穿着那一套。
+切换角色时，声音、房间和界面配色会一起变化。三位角色分别记住上次穿的服装。
 
-**源码版本 `v1.1.3`**　·　[下载便携版](https://github.com/xeefish/KonDream/releases)　·　[反馈问题](https://github.com/xeefish/KonDream/issues)　·　[作者 B 站](https://b23.tv/o4zgRpy)　·　QQ 交流群 `1140969441`
+**源码版本 `v1.2.0`**　·　[下载便携版](https://github.com/xeefish/KonDream/releases)　·　[反馈问题](https://github.com/xeefish/KonDream/issues)　·　[作者 B 站](https://b23.tv/o4zgRpy)　·　QQ 交流群 `1140969441`
 
 > **对话与配音**　DeepSeek 或 Gemini 联网生成回复，需自备 API Key。Irodori-TTS 在本地合成语音，支持 NVIDIA 显卡或 CPU 推理。
 
@@ -20,7 +20,9 @@
 
 保存后，新云端回复和互动气泡会使用所选语言，配音仍为日语。日语界面优先显示已有的日语配音文本，原始记录不变。
 
-**升级至 v1.1.3**　v1.1.2 用户可在「设置」中检查更新。若下载超时，请[手动下载同一份增量补丁](https://github.com/xeefish/KonDream/releases/download/v1.1.3/KonDream-Lite-patch-v1.1.2-to-v1.1.3.zip)，退出程序并备份，在 `KonDream.exe` 旁新建空文件夹，将补丁解压至该文件夹并运行其中的 `应用补丁.cmd`。v1.1.1 用户请先手动应用 [v1.1.2 补丁](https://github.com/xeefish/KonDream/releases/tag/v1.1.2)。
+**升级至 v1.2.0**　仅适用于 v1.1.3。退出程序并备份，在 `KonDream.exe` 旁新建空文件夹，将 `KonDream-Lite-patch-v1.1.3-to-v1.2.0.zip` 解压到该文件夹，运行其中的 `应用补丁.cmd`。其他版本请使用完整包。
+
+每段对话在本机保留最近 200 条消息。超过上限后继续保存新消息，重新打开时从最近 200 条恢复。自动摘要优先于手动确认的记忆被清理。
 
 ## 实机预览
 
@@ -47,17 +49,17 @@
 
 ## 第一次使用
 
-1. 从 [v1.1.1](https://github.com/xeefish/KonDream/releases/tag/v1.1.1) 下载两个完整包分卷，放在同一目录，用 7-Zip 打开第一卷解压。随后依次应用 v1.1.2 和 v1.1.3 补丁。
+1. 将 v1.2.0 完整便携版解压到新目录。若使用分卷包，将所有分卷放在一起，用 7-Zip 打开 `.zip.001` 并解压。首次启动会还原并校验澪和空的语音模型，请耐心等待。
 2. 在可写目录中保留 `KonDream.exe`、`app` 和 `runtime` 的相对位置，双击 `KonDream.exe`。
 3. 打开 **设置**，选择对话服务，填写密钥并保存。没有 NVIDIA 显卡时可选择 CPU 引擎。
 
-## v1.1.3 能做什么
+## v1.2.0 能做什么
 
-**本次更新**　更新器按 8 MiB 分段下载，读取超时或连接中断后最多自动重试 3 次。同一次安装中，服务器支持分段请求时会从断点继续。安装前仍会核对 SHA-256。
+**本次更新**　新增时乃空、四套服装、专属音乐与触摸互动。三位角色均支持 Rust/CUDA 和 CPU/INT8。修复角色切换后采样步数回退，强化补丁版本校验。
 
 | 想做什么 | 从哪里开始 |
 | --- | --- |
-| 换角色和服装 | 在 **角色** 中选择吹雪或澪，再用左下角菜单换装。重新打开桌宠会恢复选择。 |
+| 换角色和服装 | 在 **角色** 中选择吹雪、澪或空，再用左下角菜单换装。重新打开桌宠会恢复选择。 |
 | 接着上次的话题聊 | 在 **历史** 中打开过去的对话。要开始新话题，点击 **对话**。 |
 | 听日语配音 | 点击回复气泡重播。**设置** 中可调整推理引擎、采样步数和语音音量。 |
 | 边聊边听音乐 | 顶栏和 **音乐** 页共用一个播放器。可导入本地音乐、调整播放顺序和循环模式。角色朗读时音乐会自动降低音量。 |
@@ -70,10 +72,10 @@
 | 本地路径 | 用途 |
 | --- | --- |
 | `.petservice/` | Python 服务环境 |
-| `live2d/fubuki/`、`live2d/mio/` | 两位角色的模型与表情资源 |
+| `live2d/fubuki/`、`live2d/mio/`、`live2d/sora/` | 三位角色的模型与表情资源 |
 | `models/`、`outputs/` | 语音模型与参考音频，具体路径见 [角色配置](pet_voice/characters.py) |
 | `pet_voice/rust_runtime/bin/` | Rust 推理程序与运行库 |
-| `pet_voice/web/theme/bgm/mio_theme.mp3` | 可选的澪主题曲，需自行提供有权使用的本地音频 |
+| `pet_voice/web/theme/bgm/mio_theme.mp3` | 以及同目录的 `sora_theme.mp3` 为可选的角色主题曲，需自行提供有权使用的本地音频 |
 
 准备好环境后，双击 **启动桌宠聊天.cmd**，或在项目根目录运行以下命令。停止服务可用 **停止桌宠服务.cmd**。
 
@@ -115,7 +117,7 @@
 
 - **系统**：Windows 10 / 11 x64（已安装 Microsoft Edge WebView2 Runtime）
 - **推理引擎**：Rust / CUDA 使用 NVIDIA 显卡，CPU / INT8 可在无独显环境下使用。
-- **磁盘空间**：使用紧凑权重的便携版运行 Rust 引擎时，每个角色临时展开约 4.42 GiB。切换两位角色建议额外预留 10 GiB，正常退出时清理。
+- **磁盘空间**　解压完成后建议额外保留 18 GiB。首次启动会还原差异权重，Rust 引擎每个角色还会临时展开约 4.42 GiB，正常退出时清理。
 
 ---
 
@@ -142,7 +144,7 @@
 
 ### 4. 游戏素材、背景音乐与角色 IP 声明
 - **holodori-archive**：部分界面视觉参考与游戏素材来源（<https://holodori-archive.fyi>）。
-- **版权声明**：角色 **白上吹雪（Shirakami Fubuki）**、**大神澪（Ookami Mio）** 及 *hololive Dreams* 相关的 Live2D 模型/动作/表情、界面视觉元素、背景音乐（BGM）与音效等素材，著作权及一切权利均归 **COVER Corporation / hololive production** 及相关版权方所有。
+- **版权声明**：角色 **白上吹雪（Shirakami Fubuki）**、**大神澪（Ookami Mio）**、**时乃空（Tokino Sora）** 及 *hololive Dreams* 相关的 Live2D 模型/动作/表情、界面视觉元素、背景音乐（BGM）与音效等素材，著作权及一切权利均归 **COVER Corporation / hololive production** 及相关版权方所有。
 - 本项目与 COVER Corporation、hololive production 及相关游戏官方无任何从属、合作或授权关系，仅供个人学习与非商业交流使用。如版权方提出移除请求，将立即删除相关内容。
 
 ### 5. 云端对话接口（由用户自行配置）

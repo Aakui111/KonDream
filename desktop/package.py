@@ -1,5 +1,6 @@
 """Stage a local Windows portable build from registered characters and merged models."""
 import argparse
+import hashlib
 import json
 import os
 import shutil
@@ -13,9 +14,10 @@ if __package__ in (None, ""):
     sys.path.insert(0, str(ROOT))
 
 from desktop.compact_weights import export_compact
-from pet_voice.characters import CHARACTERS
+from pet_voice.characters import CHARACTERS, DEFAULT_CHARACTER
+from pet_voice.compact_model import xor_weights
 from pet_voice.gpu_fallback import runtime_root
-from pet_voice.updater import installed, version
+from pet_voice.versioning import installed, version
 
 
 def copy(src, dst):
@@ -83,7 +85,22 @@ def build_launcher(app):
     (app / ".patch_version").write_text(json.dumps({"version": tag}, indent=2), encoding="utf8")
 
 
-def build(app):
+def pack_weight_deltas(out):
+    base = out / CHARACTERS[DEFAULT_CHARACTER].voice_model.relative_to(ROOT).with_name("compact.safetensors")
+    for spec in CHARACTERS.values():
+        if spec.id == DEFAULT_CHARACTER:
+            continue
+        target = out / spec.voice_model.relative_to(ROOT).with_name("compact.safetensors")
+        if base.stat().st_size != target.stat().st_size:
+            continue
+        with target.open("rb") as source:
+            digest = hashlib.file_digest(source, "sha256").hexdigest()
+        xor_weights(base, target, target.with_suffix(".delta"))
+        target.with_suffix(".sha256").write_text(digest, encoding="ascii")
+        target.unlink()
+
+
+def build(app, *, deltas=False):
     backup = runtime_root()
     py = Path(sys.base_prefix)
     out, rt = app / "app", app / "runtime"
@@ -119,6 +136,8 @@ def build(app):
     tree(ROOT / "models/Irodori-TTS-v5-Small", out / "models/Irodori-TTS-v5-Small", ("model.safetensors",))
     for spec in CHARACTERS.values():
         stage_character(spec, out)
+    if deltas:
+        pack_weight_deltas(out)
     tree(backup / "Irodori-TTS/irodori_tts", out / "Irodori-TTS/irodori_tts")
     copy(backup / "Irodori-TTS/LICENSE", out / "Irodori-TTS/LICENSE")
     tree(backup / ".petcpu", out / ".petcpu", ("include", "test", "tests", "bin"))
@@ -137,4 +156,6 @@ def build(app):
 if __name__ == "__main__":
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--target", type=Path, default=ROOT / "dist/KonDream-Lite")
-    build(parser.parse_args().target.resolve())
+    parser.add_argument("--deltas", action="store_true", help="Store secondary voices as first-launch deltas")
+    args = parser.parse_args()
+    build(args.target.resolve(), deltas=args.deltas)

@@ -8,6 +8,7 @@ import time
 from pathlib import Path
 
 from .characters import CHARACTERS, imported_character_owner, infer_character_from_id
+from .json_store import read_dict
 
 STORE_PATH = Path.home() / ".kondream_memory.json"
 _LEGACY_PATH = Path.home() / ".yinqi_pet_memory.json"
@@ -23,18 +24,13 @@ def _migrate_legacy() -> None:
             pass
 
 
-def _read_store() -> dict:
+def _read_store(*, for_update: bool = False) -> dict:
     _migrate_legacy()
-    try:
-        data = json.loads(STORE_PATH.read_text(encoding="utf-8"))
-        if isinstance(data, dict):
-            return {
-                "memories": data.get("memories") if isinstance(data.get("memories"), list) else [],
-                "cursors": data.get("cursors") if isinstance(data.get("cursors"), dict) else {},
-            }
-    except (OSError, ValueError):
-        pass
-    return {"memories": [], "cursors": {}}
+    data = read_dict(STORE_PATH, for_update=for_update)
+    return {
+        "memories": data.get("memories") if isinstance(data.get("memories"), list) else [],
+        "cursors": data.get("cursors") if isinstance(data.get("cursors"), dict) else {},
+    }
 
 
 def _write_store(data: dict) -> None:
@@ -71,10 +67,24 @@ def _belongs_to_character(conv_id: str, character: str) -> bool:
     return infer_character_from_id(cid) == character
 
 
+def _drop_oldest(memories: list) -> list:
+    """Trim to MAX_MEMORIES, dropping automatic summaries before confirmed memories."""
+    extra = len(memories) - MAX_MEMORIES
+    if extra <= 0:
+        return memories
+
+    def confirmed(item) -> bool:
+        return isinstance(item, dict) and _is_imported(item.get("conv_id"))
+
+    order = sorted(range(len(memories)), key=lambda i: confirmed(memories[i]))
+    dropped = set(order[:extra])
+    return [item for i, item in enumerate(memories) if i not in dropped]
+
+
 def add_memory(conv_id: str, text: str, cursor: int) -> dict:
     imported = _is_imported(conv_id)
     clean = " ".join(text.split())[:600 if imported else 160]
-    data = _read_store()
+    data = _read_store(for_update=True)
     entry = {
         "id": "m_" + secrets.token_hex(4),
         "conv_id": conv_id,
@@ -82,8 +92,7 @@ def add_memory(conv_id: str, text: str, cursor: int) -> dict:
         "created_at": time.time(),
     }
     data["memories"].append(entry)
-    if len(data["memories"]) > MAX_MEMORIES:
-        data["memories"] = data["memories"][-MAX_MEMORIES:]
+    data["memories"] = _drop_oldest(data["memories"])
     if imported:
         _write_store(data)
         return entry
@@ -102,7 +111,7 @@ def list_memories(character: str | None = None) -> list[dict]:
 
 
 def delete_memory(memory_id: str) -> bool:
-    data = _read_store()
+    data = _read_store(for_update=True)
     before = len(data["memories"])
     data["memories"] = [m for m in data["memories"] if m.get("id") != memory_id]
     if len(data["memories"]) != before:

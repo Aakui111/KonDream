@@ -2,7 +2,7 @@
 
 [简体中文](README.md) · **English** · [日本語](README.ja.md)
 
-Chat with **Shirakami Fubuki** and **Ookami Mio** in English, Japanese or Chinese and hear them respond in Japanese. Click a reply to replay it. Each character has a room, a voice and a wardrobe of her own. The app remembers which outfit you picked for each one.
+Chat with **Shirakami Fubuki**, **Ookami Mio** and **Tokino Sora** in English, Japanese or Chinese and hear them respond in Japanese. Click a reply to replay it. Each character has a room, a voice and a wardrobe of her own. The app remembers which outfit you picked for each one.
 
 [Download for Windows](https://github.com/xeefish/KonDream/releases) · [More screenshots](README.md#实机预览) · [Report an issue](https://github.com/xeefish/KonDream/issues)
 
@@ -12,20 +12,22 @@ Chat with **Shirakami Fubuki** and **Ookami Mio** in English, Japanese or Chines
 
 ## Change the interface language
 
-On v1.1.2, check for updates in Settings. If the download times out, [download the v1.1.3 patch](https://github.com/xeefish/KonDream/releases/download/v1.1.3/KonDream-Lite-patch-v1.1.2-to-v1.1.3.zip). Close the app and back up its folder. Create an empty subfolder next to `KonDream.exe`, extract the patch there and run `应用补丁.cmd`.
+To upgrade from v1.1.3 to v1.2.0, close the app, back up the folder, extract the patch into an empty subfolder beside `KonDream.exe`, and run `应用补丁.cmd` there.
 
 Open **设置** (Settings), select **English** under **界面语言** (Language), then click **Save**. The change applies to Voice Studio too. Press Esc to discard the preview. The app remembers your choice on restart.
 
 The interface supports Simplified Chinese, English and Japanese. New cloud replies follow your saved interface language. Speech remains in Japanese. Switching languages leaves your conversations and memories intact.
 
+Each chat saves its latest 200 messages locally. New messages continue to be saved after that limit. When memory space runs low, automatic summaries are removed before memories you confirmed.
+
 ## Get started
 
-1. Download both parts of [v1.1.1](https://github.com/xeefish/KonDream/releases/tag/v1.1.1) and open .zip.001 with 7-Zip. Apply the [v1.1.2 patch](https://github.com/xeefish/KonDream/releases/tag/v1.1.2) manually before updating to v1.1.3.
-2. Extract to a writable folder and run **KonDream.exe**. Keep the app and runtime folders beside it. Allow time for the first launch to restore Mio’s model.
+1. Extract the full v1.2.0 package to a new folder. For a split archive, keep all parts together and open .zip.001 with 7-Zip.
+2. Extract to a writable folder and run **KonDream.exe**. Keep the app and runtime folders beside it. Allow time for the first launch to restore Mio’s and Sora’s models.
 3. Open **Settings**, choose DeepSeek or Gemini and save your own API key. Cloud chat sends your messages and relevant context to that provider and may incur charges. Irodori-TTS synthesizes speech locally.
 4. Choose **Character** to switch companions. Use **Outfit** in the lower left to change clothes. **History** contains past chats and memories. Control the same playlist from **Music** or the player above the chat.
 
-Windows 10 or 11 x64 and WebView2 are required. Choose Rust/CUDA on a supported NVIDIA GPU, or CPU/INT8 for CPU inference. For both character voices, use Rust/CUDA. Allow at least 13 GiB of free space after extraction.
+Windows 10 or 11 x64 and WebView2 are required. All three voices support Rust/CUDA and CPU/INT8. Allow 18 GiB of free space after extraction.
 
 ## Running from source
 

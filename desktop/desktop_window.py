@@ -86,6 +86,9 @@ def start_backend(port: int):
     os.environ.pop("IRODORI_MODELS", None)
     os.environ.pop("IRO_CUDA_TF32", None)
 
+    from pet_voice.compact_model import restore_portable_weights
+    restore_portable_weights()
+
     import uvicorn
     from pet_voice.prefs_store import load_prefs
     from pet_voice.server import make_app

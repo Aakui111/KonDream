@@ -7,35 +7,44 @@ const activeImportCopy=target=>{
   const map=theme?.importCopy||{};
   return map[target]||map.character||map.fubuki||map.user||{};
 };
-let transcript=[], conversationId=newConversationId(), configured=false, providerConfig={deepseek:false,gemini:false}, providerEnv={deepseek:false,gemini:false}, providerSaved={deepseek:false,gemini:false}, busy=false, modelWarming=false, playback=null;
+const MAX_SAVED_MESSAGES=200;
+let transcript=[], transcriptStart=0, conversationId=newConversationId(), configured=false, providerConfig={deepseek:false,gemini:false}, providerEnv={deepseek:false,gemini:false}, providerSaved={deepseek:false,gemini:false}, busy=false, modelWarming=false, playback=null;
 function newConversationId(){
   const prefix=window.KonDreamTheme?.convPrefix?.(activeCharId())||'c_';
   return prefix+Date.now().toString(36)+'_'+Math.random().toString(36).slice(2,8);
 }
 async function saveTranscript(keyHeader,key){
   if(!transcript.length)return;
+  // The server keeps the latest messages. start counts the older ones left out.
+  const dropped=Math.max(0,transcript.length-MAX_SAVED_MESSAGES);
+  const start=transcriptStart+dropped,messages=transcript.slice(dropped),total=start+messages.length;
+  const conv_id=conversationId,character=activeCharId();
   try{
-    await fetch('/chat/history/'+conversationId,{
+    const saved=await fetch('/chat/history/'+conv_id,{
       method:'PUT',
       headers:{'Content-Type':'application/json'},
-      body:JSON.stringify({character:activeCharId(),messages:transcript}),
+      body:JSON.stringify({character,start,messages}),
     });
-    if(transcript.length>=20&&transcript.length%20===0){
+    if(!saved.ok)throw Error('history');
+    if(total>=20&&total%20===0){
       const headers={'Content-Type':'application/json'};
       if(key&&keyHeader)headers[keyHeader]=key;
       fetch('/chat/memory/summarize',{
         method:'POST',
         headers,
-        body:JSON.stringify({conv_id:conversationId,model:el('choice').value,character:activeCharId(),messages:transcript}),
+        body:JSON.stringify({conv_id,model:el('choice').value,character,start,messages}),
       }).catch(()=>{});
     }
-  }catch{}
+  }catch{
+    if(conversationId===conv_id)showSaveToast('对话未保存，请检查本机服务和磁盘权限。');
+  }
 }
 function renderConversation(conv){
   cancelPendingNewChat();
   stop();window.avatarView?.reset();
   conversationId=conv.id;
   transcript=Array.isArray(conv.messages)?conv.messages:[];
+  transcriptStart=conv.start||0;
   el('log').replaceChildren();
   for(const m of transcript){
     add(m.text,m.role==='user',m.role==='pet'?(m.speech||false):false);
@@ -940,7 +949,7 @@ async function speak(text,p,reply){
 }
 function reset(isNewChat=false){
   stop();window.avatarView?.reset();
-  conversationId=newConversationId();transcript=[];
+  conversationId=newConversationId();transcript=[];transcriptStart=0;
   el('message').value='';
   notice('');
   if(!isNewChat){
@@ -1422,6 +1431,7 @@ el('characterApply')?.addEventListener('click',()=>{
       stop();
       conversationId=newConversationId();
       transcript=[];
+      transcriptStart=0;
       el('log').replaceChildren();
       notice('');
       const switchId=nextTheme.id;

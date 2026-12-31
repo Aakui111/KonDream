@@ -1,5 +1,6 @@
 // Chinese UI copy → [English, Japanese]
 window.KonDreamMessages = {
+  "对话未保存，请检查本机服务和磁盘权限。": ["Chat not saved. Check your local service and disk permissions.", "会話を保存できませんでした。ローカルサービスと書き込み権限を確認してください。"],
   "设置保存失败，请检查本机服务和磁盘权限后重试。": ["Could not save settings. Check the local service and disk permissions, then retry.", "設定を保存できません。ローカルサービスと書き込み権限を確認して再試行してください。"],
   "回复语言不符，请重新发送。": ["The reply was not in English. Please resend.", "日本語の返信を取得できませんでした。再送してください。"],
   "密钥无效，请检查设置。": ["Invalid API key. Check Settings.", "API キーが無効です。設定を確認してください。"],

@@ -688,11 +688,18 @@ class AccelerationTests(unittest.IsolatedAsyncioTestCase):
 
                 first = wake("sora")
                 wake("mio")
+                client.put("/v1/prefs", json={"voice_steps": 40}).raise_for_status()
                 cached = wake("sora")
                 if count > 1:
                     self.assertIs(cached, first)
+                    self.assertEqual(app.state.desk.cache_steps, 24)
+                self.assertEqual(client.get("/health").json()["default_steps"], 40)
+                client.post("/v1/turns", json={"text": "こんにちは！"}).raise_for_status()
+                self.assertEqual(app.state.desk.active.steps, 40)
+                client.delete("/v1/turns/" + app.state.desk.active.id).raise_for_status()
                 client.post("/v1/release", json={}).raise_for_status()
                 self.assertIsNot(wake("sora"), cached)
+                self.assertEqual(app.state.desk.default_steps, 40)
 
     async def test_prefetch_endpoint(self):
         from unittest.mock import patch
