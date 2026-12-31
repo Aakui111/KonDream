@@ -18,6 +18,16 @@ from .turns import (
 )
 
 
+def setUpModule():
+    """Keep app shutdown in tests from deleting the real expanded model."""
+    from unittest.mock import patch
+    from . import server
+
+    cleanup = patch.object(server, "cleanup_compact_safetensors")
+    cleanup.start()
+    unittest.addModuleCleanup(cleanup.stop)
+
+
 class SplitTests(unittest.TestCase):
     def test_keep_complete_clause(self):
         text = "今日はいい天気だから、駅の近くのパン屋さんまで、一緒に散歩に行こうよ。"
@@ -836,6 +846,468 @@ class AccelerationTests(unittest.IsolatedAsyncioTestCase):
                     for k, v in payload.items():
                         self.assertEqual(got[k], v, f"restart mismatch on {k}")
                     self.assertEqual(app2.state.desk.default_steps, 40)
+
+
+class EnginePlatformTests(unittest.TestCase):
+    def test_platform_defaults_and_env_overrides(self):
+        import os
+        from unittest.mock import patch
+        from . import engine
+
+        self.assertTrue(hasattr(engine, "BINARY"))
+        self.assertTrue(hasattr(engine, "RUST_BUILD"))
+        self.assertTrue(hasattr(engine, "DECODER_MATH"))
+
+        with patch.object(os, "name", "nt"), patch.dict(os.environ, {}, clear=True):
+            self.assertEqual(engine._binary_path().name, "irodori.exe")
+            self.assertEqual(engine._rust_build(), "irodori-0.2.0-both-win64-exe-sha256-69055d83f720")
+            self.assertEqual(engine._configured_backend(), "cuda")
+            self.assertEqual(engine._configured_decoder_math(), "fp16_acc32")
+            self.assertIsNone(engine._configured_device("cuda"))
+            self.assertIsNone(engine._configured_device("vulkan"))
+            self.assertIsNone(engine._configured_budget_mib())
+
+        with patch.object(os, "name", "posix"), patch.dict(os.environ, {}, clear=True):
+            self.assertEqual(engine._binary_path().name, "irodori")
+            self.assertEqual(engine._rust_build(), "irodori-0.2.0-vulkan-linux-x86_64-sha256-1182e8871aab")
+            self.assertEqual(engine._configured_backend(), "vulkan")
+            self.assertEqual(engine._configured_decoder_math(), "auto")
+            self.assertIsNone(engine._configured_device("vulkan"))
+            self.assertIsNone(engine._configured_device("cuda"))
+            self.assertIsNone(engine._configured_device("auto"))
+            self.assertIsNone(engine._configured_budget_mib())
+
+        with patch.object(os, "name", "posix"), patch.dict(
+            os.environ,
+            {
+                "IRODORI_BACKEND": "AUTO",
+                "IRODORI_DECODER_MATH": "fp32",
+                "IRODORI_BUDGET_MIB": "2048",
+            },
+            clear=True,
+        ):
+            self.assertEqual(engine._configured_backend(), "auto")
+            self.assertEqual(engine._configured_decoder_math(), "fp32")
+            self.assertEqual(engine._configured_budget_mib(), "2048")
+
+        for raw, expected in (("0", "0"), ("1", "1"), ("auto", None), ("AUTO", None), ("", None), ("   ", None)):
+            with self.subTest(IRODORI_DEVICE=raw):
+                with patch.object(os, "name", "posix"), patch.dict(
+                    os.environ, {"IRODORI_DEVICE": raw}, clear=True
+                ):
+                    self.assertEqual(engine._configured_device("vulkan"), expected)
+
+    def test_vulkan_device_choice(self):
+        import subprocess
+        from pathlib import Path
+        from unittest.mock import patch
+        from . import engine
+
+        small, igpu, big = "RTX · 4096 MiB", "Iris Xe · 11699 MiB", "RTX · 24576 MiB"
+        cases = (
+            ([small, igpu], "1"), ([small], "0"), ([big, igpu], "0"),
+            ([small, "GPU · 2048 MiB"], "0"), (["llvmpipe · 15000 MiB", small], "1"), ([], None),
+        )
+        for devices, expected in cases:
+            with self.subTest(devices=devices):
+                done = subprocess.CompletedProcess([], 0, json.dumps({"vulkan": devices}), "")
+                with patch.object(engine.subprocess, "run", return_value=done):
+                    self.assertEqual(engine._pick_vulkan_device(Path("irodori")), expected)
+        with patch.object(engine.subprocess, "run", side_effect=OSError), self.assertLogs(engine.LOG):
+            self.assertIsNone(engine._pick_vulkan_device(Path("irodori")))
+
+    def _make_stub_voice(self, tmp_path, *, binary_name, backend, decoder_math, device, budget_mib):
+        from . import engine
+
+        binary = tmp_path / binary_name
+        binary.write_bytes(b"stub")
+        voice = object.__new__(engine.Voice)
+        voice._binary = binary
+        voice._backend = backend
+        voice._decoder_math = decoder_math
+        voice._device = device
+        voice._budget_mib = budget_mib
+        voice.cuda = backend == "cuda"
+        voice.accelerator = True
+        voice._config = tmp_path / "config.yaml"
+        voice._process = None
+        voice._port = None
+        voice._base = None
+        voice._log = None
+        voice.info = {
+            "engine": "Rust RSVK",
+            "engine_revision": engine._rust_build(),
+            "backend": backend,
+            "precision": "bf16",
+            "codec_math": decoder_math,
+        }
+        return voice, binary
+
+    def test_restart_expands_missing_model_before_launch(self):
+        from pathlib import Path
+        from tempfile import TemporaryDirectory
+        from unittest.mock import patch
+        from . import engine
+
+        with TemporaryDirectory() as tmp:
+            voice = engine.Voice.__new__(engine.Voice)
+            voice._process = None
+            voice._model = Path(tmp) / "model.safetensors"
+            voice._binary = Path(tmp) / "missing-engine"
+            with patch.object(engine, "expand_compact_safetensors") as expand:
+                with self.assertRaises(FileNotFoundError):
+                    voice._ensure_started()
+            expand.assert_called_once_with(voice._model)
+
+    def test_ensure_started_windows_and_linux_args_env_and_healthz(self):
+        import os
+        import sys
+        from pathlib import Path
+        from tempfile import TemporaryDirectory
+        from unittest.mock import patch
+        from . import engine
+
+        class FakeProc:
+            def __init__(self):
+                self.pid = 42424
+                self.returncode = None
+
+            def poll(self):
+                return None
+
+            def kill(self):
+                self.returncode = -9
+
+            def wait(self, timeout=None):
+                return self.returncode
+
+        with TemporaryDirectory() as tmp:
+            tmp_path = Path(tmp)
+            # Windows defaults: CLI args, PATH, no LD_LIBRARY_PATH, no preexec_fn.
+            captured = {}
+
+            def fake_popen(args, **kwargs):
+                captured["args"] = args
+                captured["env"] = kwargs["env"]
+                captured["preexec_fn"] = kwargs["preexec_fn"]
+                return FakeProc()
+
+            with (
+                patch.object(os, "name", "nt"),
+                patch.object(sys, "platform", "win32"),
+                patch.dict(os.environ, {"PATH": "C:\\Windows"}, clear=True),
+                patch.object(engine, "PORT_PROBE_INITIAL_DELAY_S", 0.0),
+                patch.object(engine, "_is_port_listening", return_value=True),
+                patch.object(engine, "_assign_to_kill_on_close_job", return_value=True) as mock_job,
+                patch.object(engine.Voice, "_free_port", return_value=50123),
+                patch.object(engine.subprocess, "Popen", side_effect=fake_popen),
+            ):
+                voice, binary = self._make_stub_voice(
+                    tmp_path,
+                    binary_name="irodori.exe",
+                    backend="cuda",
+                    decoder_math="fp16_acc32",
+                    device=None,
+                    budget_mib=None,
+                )
+                voice._urlopen = lambda path, payload=None, timeout=5: (
+                    json.dumps({
+                        "status": "ok",
+                        "backend": "cuda",
+                        "device": 0,
+                        "setup_ms": 120.5,
+                        "sample_rate": 48000,
+                        "codec_math": "fp16_acc32",
+                    }).encode(),
+                    {},
+                )
+                try:
+                    voice._ensure_started()
+                finally:
+                    voice._close_log()
+
+            self.assertEqual(
+                captured["args"],
+                [
+                    str(binary), "--config", str(voice._config),
+                    "--backend", "cuda", "--dtype", "bf16", "--decoder-math", "fp16_acc32",
+                    "serve", "--bind", "127.0.0.1:50123",
+                ],
+            )
+            self.assertNotIn("LD_LIBRARY_PATH", captured["env"])
+            self.assertTrue(captured["env"]["PATH"].startswith(str(binary.parent) + os.pathsep))
+            self.assertIsNone(captured["preexec_fn"])
+            mock_job.assert_called_once()
+            self.assertTrue(voice.cuda)
+            self.assertTrue(voice.accelerator)
+            self.assertEqual(voice.info["backend"], "cuda")
+            self.assertEqual(voice.info["codec_math"], "fp16_acc32")
+            self.assertEqual(voice.info["status"], "ready")
+
+            # Linux Vulkan with a chosen device: LD_LIBRARY_PATH prepended, preexec_fn set,
+            # codec_math updated from /healthz (exact shape from live serve probe).
+            captured.clear()
+            with (
+                patch.object(os, "name", "posix"),
+                patch.object(sys, "platform", "linux"),
+                patch.dict(os.environ, {"PATH": "/usr/bin", "LD_LIBRARY_PATH": "/opt/lib"}, clear=True),
+                patch.object(engine, "PORT_PROBE_INITIAL_DELAY_S", 0.0),
+                patch.object(engine, "_is_port_listening", return_value=True),
+                patch.object(engine, "_make_pdeathsig_preexec", return_value=lambda: None),
+                patch.object(engine.Voice, "_free_port", return_value=50124),
+                patch.object(engine.subprocess, "Popen", side_effect=fake_popen),
+            ):
+                voice, binary = self._make_stub_voice(
+                    tmp_path,
+                    binary_name="irodori",
+                    backend="vulkan",
+                    decoder_math="auto",
+                    device="1",
+                    budget_mib=None,
+                )
+                voice._urlopen = lambda path, payload=None, timeout=5: (
+                    json.dumps({
+                        "status": "ok",
+                        "backend": "vulkan",
+                        "device": 1,
+                        "dtype": "bf16",
+                        "codec": "fp32",
+                        "codec_math": "fp32",
+                        "setup_ms": 379.17,
+                        "sample_rate": 48000,
+                    }).encode(),
+                    {},
+                )
+                try:
+                    voice._ensure_started()
+                finally:
+                    voice._close_log()
+
+            self.assertEqual(
+                captured["args"],
+                [
+                    str(binary), "--config", str(voice._config),
+                    "--backend", "vulkan", "--dtype", "bf16", "--decoder-math", "auto",
+                    "--device", "1", "serve", "--bind", "127.0.0.1:50124",
+                ],
+            )
+            self.assertEqual(captured["env"]["LD_LIBRARY_PATH"], f"{binary.parent}{os.pathsep}/opt/lib")
+            self.assertIsNotNone(captured["preexec_fn"])
+            self.assertFalse(voice.cuda)
+            self.assertTrue(voice.accelerator)
+            self.assertEqual(voice.info["backend"], "vulkan")
+            self.assertEqual(voice.info["codec_math"], "fp32")
+            self.assertEqual(voice.info["device"], 1)
+
+            # Linux auto + budget_mib + empty LD_LIBRARY_PATH; accepts cuda from /healthz.
+            captured.clear()
+            with (
+                patch.object(os, "name", "posix"),
+                patch.object(sys, "platform", "linux"),
+                patch.dict(os.environ, {"PATH": "/usr/bin"}, clear=True),
+                patch.object(engine, "PORT_PROBE_INITIAL_DELAY_S", 0.0),
+                patch.object(engine, "_is_port_listening", return_value=True),
+                patch.object(engine, "_make_pdeathsig_preexec", return_value=lambda: None),
+                patch.object(engine.Voice, "_free_port", return_value=50125),
+                patch.object(engine.subprocess, "Popen", side_effect=fake_popen),
+            ):
+                voice, binary = self._make_stub_voice(
+                    tmp_path,
+                    binary_name="irodori",
+                    backend="auto",
+                    decoder_math="auto",
+                    device=None,
+                    budget_mib="2048",
+                )
+                voice._urlopen = lambda path, payload=None, timeout=5: (
+                    json.dumps({
+                        "status": "ok",
+                        "backend": "cuda",
+                        "device": 0,
+                        "setup_ms": 200.0,
+                        "sample_rate": 48000,
+                        "codec_math": "tf32",
+                    }).encode(),
+                    {},
+                )
+                try:
+                    voice._ensure_started()
+                finally:
+                    voice._close_log()
+
+            self.assertEqual(
+                captured["args"],
+                [
+                    str(binary), "--config", str(voice._config),
+                    "--backend", "auto", "--dtype", "bf16", "--decoder-math", "auto",
+                    "--budget-mib", "2048", "serve", "--bind", "127.0.0.1:50125",
+                ],
+            )
+            self.assertEqual(captured["env"]["LD_LIBRARY_PATH"], str(binary.parent))
+            self.assertTrue(voice.cuda)
+            self.assertEqual(voice.info["backend"], "cuda")
+            self.assertEqual(voice.info["codec_math"], "tf32")
+
+            # Mismatched /healthz backend is rejected and times out cleanly.
+            with (
+                patch.object(os, "name", "posix"),
+                patch.object(sys, "platform", "linux"),
+                patch.object(engine, "STARTUP_TIMEOUT", 0.05),
+                patch.object(engine, "PORT_PROBE_INITIAL_DELAY_S", 0.0),
+                patch.object(engine, "_is_port_listening", return_value=True),
+                patch.object(engine, "_make_pdeathsig_preexec", return_value=lambda: None),
+                patch.object(engine.Voice, "_free_port", return_value=50126),
+                patch.object(engine.subprocess, "Popen", side_effect=fake_popen),
+            ):
+                voice, _ = self._make_stub_voice(
+                    tmp_path,
+                    binary_name="irodori",
+                    backend="vulkan",
+                    decoder_math="auto",
+                    device="1",
+                    budget_mib=None,
+                )
+                voice._urlopen = lambda path, payload=None, timeout=5: (
+                    json.dumps({"status": "ok", "backend": "cuda"}).encode(),
+                    {},
+                )
+                with self.assertRaises(TimeoutError):
+                    voice._ensure_started()
+
+    def test_trim_cuda_and_vulkan_schemas(self):
+        from . import engine
+
+        # CUDA schema unchanged.
+        cuda_voice = object.__new__(engine.Voice)
+        cuda_voice._backend = "cuda"
+        cuda_voice._urlopen = lambda path, timeout=3: (
+            json.dumps({
+                "cuda": {"pool_reserved": 2048 * 2**20, "pool_used": 1536 * 2**20}
+            }).encode(),
+            {},
+        )
+        self.assertEqual(
+            cuda_voice.trim(),
+            {"rust_cuda_pool_reserved_mib": 2048, "rust_cuda_pool_used_mib": 1536},
+        )
+
+        # Vulkan top-level "memory" (exact values from live /stats probe).
+        vk_voice = object.__new__(engine.Voice)
+        vk_voice._backend = "vulkan"
+        vk_stats = {
+            "backend": "vulkan",
+            "info": {"memory": {"active": 1721632680, "reserved": 2555314004}},
+            "memory": {"active": 1721632680, "reserved": 2555314004, "peak": 1857481848},
+            "usage_budget": [2612838400, 5437915136],
+        }
+        vk_voice._urlopen = lambda path, timeout=3: (json.dumps(vk_stats).encode(), {})
+        self.assertEqual(
+            vk_voice.trim(),
+            {"rust_vulkan_pool_reserved_mib": 2437, "rust_vulkan_pool_used_mib": 1642},
+        )
+
+        # Vulkan fallback via info.memory only.
+        vk_nested = {
+            "backend": "vulkan",
+            "info": {"memory": {"active": 1024 * 2**20, "reserved": 1536 * 2**20}},
+        }
+        vk_voice._urlopen = lambda path, timeout=3: (json.dumps(vk_nested).encode(), {})
+        self.assertEqual(
+            vk_voice.trim(),
+            {"rust_vulkan_pool_reserved_mib": 1536, "rust_vulkan_pool_used_mib": 1024},
+        )
+
+        # Empty /stats payloads.
+        cuda_voice._urlopen = lambda path, timeout=3: (b"{}", {})
+        self.assertEqual(
+            cuda_voice.trim(),
+            {"rust_cuda_pool_reserved_mib": 0, "rust_cuda_pool_used_mib": 0},
+        )
+        vk_voice._urlopen = lambda path, timeout=3: (b"{}", {})
+        self.assertEqual(vk_voice.trim(), {})
+
+        # Transport error returns {}.
+        def boom(path, timeout=3):
+            raise OSError("down")
+
+        vk_voice._urlopen = boom
+        self.assertEqual(vk_voice.trim(), {})
+
+    def test_linux_pdeathsig_kills_child_on_parent_sigkill(self):
+        import os
+        import signal
+        import subprocess
+        import sys
+        import time
+        from pathlib import Path
+
+        if os.name == "nt" or not sys.platform.startswith("linux"):
+            self.skipTest("PR_SET_PDEATHSIG test is Linux-only")
+
+        def _is_alive_non_zombie(pid: int) -> bool:
+            stat_path = Path(f"/proc/{pid}/stat")
+            try:
+                text = stat_path.read_text(encoding="utf-8")
+            except FileNotFoundError:
+                return False
+            rparen = text.rfind(")")
+            if rparen == -1 or rparen + 2 >= len(text):
+                return False
+            return text[rparen + 2] != "Z"
+
+        repo_root = str(Path(__file__).resolve().parent.parent)
+        helper_code = (
+            "import subprocess, sys, time\n"
+            "from concurrent.futures import ThreadPoolExecutor\n"
+            "from pet_voice.engine import _make_pdeathsig_preexec\n"
+            "def spawn():\n"
+            "    return subprocess.Popen([sys.executable, '-c', 'import time; time.sleep(60)'], "
+            "preexec_fn=_make_pdeathsig_preexec())\n"
+            "pool = ThreadPoolExecutor(max_workers=1, thread_name_prefix='voice')\n"
+            "child = pool.submit(spawn).result()\n"
+            "print(child.pid, flush=True)\n"
+            "time.sleep(60)\n"
+        )
+        parent = subprocess.Popen(
+            [sys.executable, "-c", helper_code],
+            cwd=repo_root,
+            stdout=subprocess.PIPE,
+            stderr=subprocess.PIPE,
+            text=True,
+        )
+        child_pid = None
+        try:
+            line = parent.stdout.readline().strip()
+            if not line.isdigit():
+                err = parent.stderr.read() if parent.poll() is not None else "(parent still running)"
+                self.fail(f"unexpected helper stdout={line!r}, stderr={err!r}")
+            child_pid = int(line)
+
+            # (a) Task returned, executor & parent still alive -> child stays alive.
+            time.sleep(0.3)
+            self.assertIsNone(parent.poll())
+            self.assertTrue(_is_alive_non_zombie(child_pid), "child died while parent worker thread stayed alive")
+
+            # (b) SIGKILL parent -> PR_SET_PDEATHSIG kills child promptly.
+            os.kill(parent.pid, signal.SIGKILL)
+            parent.wait(timeout=3)
+            deadline = time.monotonic() + 3.0
+            while time.monotonic() < deadline and _is_alive_non_zombie(child_pid):
+                time.sleep(0.05)
+            self.assertFalse(_is_alive_non_zombie(child_pid), f"child {child_pid} survived parent SIGKILL")
+        finally:
+            if parent.poll() is None:
+                os.kill(parent.pid, signal.SIGKILL)
+                parent.wait(timeout=3)
+            if child_pid is not None and _is_alive_non_zombie(child_pid):
+                try:
+                    os.kill(child_pid, signal.SIGKILL)
+                except ProcessLookupError:
+                    pass
+            if parent.stdout:
+                parent.stdout.close()
+            if parent.stderr:
+                parent.stderr.close()
 
 
 if __name__ == "__main__":
