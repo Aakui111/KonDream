@@ -1355,11 +1355,6 @@ btn.append(art,group,name);
     };
     charGrid.append(btn);
   }
-  const coming=document.createElement('div');
-  coming.className='char-card is-coming';
-  coming.setAttribute('aria-disabled','true');
-  coming.innerHTML='<span class="char-coming-plus">＋</span><span class="char-coming-text">正在施工...</span><small class="char-coming-sub">sora</small>';
-  charGrid.append(coming);
 }
 el('characterBtn')?.addEventListener('click',()=>{
   if(!charDialog||!window.KonDreamTheme)return;

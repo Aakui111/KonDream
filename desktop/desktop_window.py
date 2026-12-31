@@ -234,8 +234,9 @@ def main() -> int:
 
         win_prefs = _load_window_prefs()
         win_char = win_prefs.character
-        win_title = "KonDream · 大神澪" if win_char == "mio" else "KonDream · 白上吹雪"
-        win_bg = "#fff6ee" if win_char == "mio" else "#dff3ff"
+        from pet_voice.characters import get_character
+        win_title = f"KonDream · {get_character(win_char).name}"
+        win_bg = {"mio": "#fff6ee", "sora": "#edf2ff"}.get(win_char, "#dff3ff")
 
         window = webview.create_window(
             win_title,

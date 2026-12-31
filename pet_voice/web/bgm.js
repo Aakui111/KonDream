@@ -190,6 +190,13 @@
   let mioThemeUrl = null;
   function resolveTrack(track) {
     const theme = window.KonDreamTheme?.get?.();
+    // Swap built-in slots without changing the saved playlist or duplicating a song.
+    const shared = theme?.defaultBgmTrack;
+    if (shared && (track?.id === 'builtin_fubuki_theme' || track?.id === shared)) {
+      const id = track.id === shared ? 'builtin_fubuki_theme' : shared;
+      const song = FALLBACK_TRACKS.find(item => item.id === id);
+      if (song && tracks.some(item => item.id === id)) return {...track, name: song.name, url: song.url};
+    }
     if (track?.id === 'builtin_fubuki_theme' && theme?.id === 'mio' && mioThemeUrl) {
       return {...track, name: theme.defaultBgmName, url: mioThemeUrl};
     }

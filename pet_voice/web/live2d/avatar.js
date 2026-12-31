@@ -119,7 +119,14 @@
     return dx >= 0.092 ? 'arms' : 'body';
   }
 
+  function hitPartSora(_nx, dx, my) {
+    if (my < 0.22) return 'head';
+    if (my < 0.51 && dx > 0.095) return 'arms';
+    return 'body';
+  }
+
   const CHARACTER_RIGS = {
+    sora: { headYRatio: 0.17, hitPart: hitPartSora },
     fubuki: { headYRatio: 0.185, hitPart: (_nx, dx, my) => hitPartFubuki(dx, my) },
     mio: { headYRatio: 0.165, hitPart: hitPartMio },
   };
