@@ -446,7 +446,9 @@
     const baseScale = Math.min(w * 3.4 / width, (room * 0.98) / (height * (legCutoff - topMargin)));
     const scale = baseScale * userZoom;
     const scaledHeight = height * scale;
-    const bottomY = h - scaledHeight * legCutoff;
+    // Sora's lavender dress ends at the raised center hem, without legs below it.
+    const cutoff = currentChar === 'sora' && currentFile?.endsWith('/00001_004.model3.json') ? 0.515 : legCutoff;
+    const bottomY = h - scaledHeight * cutoff;
     const topSafeY = inset + room * 0.02 - scaledHeight * topMargin;
     model.scale.set(scale);
     model.position.set(w / 2, Math.max(bottomY, topSafeY));
