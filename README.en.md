@@ -12,7 +12,7 @@ Chat with **Shirakami Fubuki** and **Ookami Mio** in English, Japanese or Chines
 
 ## Change the interface language
 
-[v1.1.3](https://github.com/xeefish/KonDream/releases/tag/v1.1.3) retries interrupted downloads and resumes them during the same installation when supported. On v1.1.2, check for updates in Settings. If the download times out, close the app, back up the folder and extract the standalone updater fix beside KonDream.exe. Restart and check again. The standalone fix leaves the version number unchanged.
+On v1.1.2, check for updates in Settings. If the download times out, [download the v1.1.3 patch](https://github.com/xeefish/KonDream/releases/download/v1.1.3/KonDream-Lite-patch-v1.1.2-to-v1.1.3.zip). Close the app and back up its folder. Create an empty subfolder next to `KonDream.exe`, extract the patch there and run `应用补丁.cmd`.
 
 Open **设置** (Settings), select **English** under **界面语言** (Language), then click **Save**. The change applies to Voice Studio too. Press Esc to discard the preview. The app remembers your choice on restart.
 
