@@ -23,6 +23,8 @@
         .replace('种子 ',ja?'シード ':'Seed ')).join(' · ');
     }
     if (value.startsWith('GitHub 暂不可用')) return ja?'GitHub に接続できません。後ほど再試行してください。':'GitHub unavailable. Try again later.';
+    const retry=value.match(/^连接中断，正在重试（(\d+\/\d+)）$/);
+    if(retry)return (ja?'接続が切れました。再試行中':'Connection interrupted. Retrying')+' ('+retry[1]+')';
     if (Object.hasOwn(messages,value)) return text.replace(value,t(value));
     let m = value.match(/^(.+ · )?(\d+) (条消息|条|首|首可添加)$/);
     if (m) {

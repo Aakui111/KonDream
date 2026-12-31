@@ -30,9 +30,10 @@ def release(parts):
 
 
 def fake_fetch(parts):
-    def fetch(url, timeout):
+    def fetch(url, timeout, byte_range=None):
         data = json.dumps(release(parts)).encode() if url == u.API else parts[url.rsplit("/", 1)[1]]
         response = io.BytesIO(data)
+        response.status = 200
         response.geturl = lambda: url
         return response
     return fetch
@@ -54,6 +55,60 @@ class UpdateTests(unittest.TestCase):
         for tag in ("v1.0.1", "v1.1.0"):
             self.assertEqual(u.choose({"tag_name": tag}, "v1.1.0", True), [])
         self.assertEqual(u.choose({"tag_name":"v9.0.0-beta", "prerelease":True}, "v1.1.0", True), [])
+
+    def test_download_resumes_after_timeout_and_short_read(self):
+        data = b"0123456789"
+        calls = []
+        progress = []
+
+        def fetch(url, timeout, byte_range):
+            calls.append(byte_range)
+            start, end = byte_range
+            if len(calls) == 1:
+                raise TimeoutError()
+            response = io.BytesIO(data[start:2 if len(calls) == 2 else end+1])
+            response.geturl = lambda: url
+            response.status = 206
+            response.headers = {"Content-Range": f"bytes {start}-{end}/{len(data)}"}
+            return response
+
+        target = self.base / "download"
+        with patch.object(u, "RANGE_SIZE", 4), patch.object(u, "fetch", fetch), patch.object(u.time, "sleep"):
+            u.download(release({"p.zip":data})["assets"], "v9.0.0", target, progress.append)
+        self.assertEqual(target.read_bytes(), data)
+        self.assertEqual(calls, [(0, 3), (0, 3), (2, 5), (6, 9)])
+        self.assertEqual(sum("重试" in m for m in progress), 2)
+        self.assertEqual(progress[-1], "下载中 100%")
+
+    def test_ignored_range_restarts_only_current_volume(self):
+        parts = {"p.001": b"first", "p.002": b"second"}
+        def fetch(url, timeout, byte_range):
+            r = fake_fetch(parts)(url, timeout)
+            if url.endswith("002") and byte_range[0] == 0:
+                r.truncate(2)
+            return r
+        target = self.base / "download"
+        with patch.object(u, "fetch", fetch), patch.object(u.time, "sleep"):
+            u.download(release(parts)["assets"], "v9.0.0", target, lambda _: None)
+        self.assertEqual(target.read_bytes(), b"firstsecond")
+
+    def test_range_mismatch_is_rejected(self):
+        parts = {"p.zip": b"abc"}
+        r = fake_fetch(parts)("https://example.org/p.zip", 60)
+        r.status = 206
+        r.headers = {"Content-Range": "bytes 1-3/4"}
+        with patch.object(u, "fetch", return_value=r), self.assertRaisesRegex(ValueError, "分段"):
+            u.download(release(parts)["assets"], "v9.0.0", self.base / "bad", lambda _: None)
+
+    def test_retry_limit_and_permanent_http_error(self):
+        parts = release({"p.zip": b"test"})["assets"]
+        with patch.object(u.time, "sleep") as sleep:
+            for code, count in [(503, 4), (404, 1)]:
+                err = u.HTTPError(u.API, code, "error", {}, None)
+                with patch.object(u, "fetch", side_effect=err) as request, self.assertRaises(u.HTTPError):
+                    u.download(parts, "v9.0.0", self.base / str(code), lambda _: None)
+                self.assertEqual(request.call_count, count)
+            self.assertEqual(sleep.call_count, 3)
 
     def test_split_full_and_no_overwrite(self):
         blob = archive({"KonDream-Lite/" + k: v for k, v in FILES.items()})
@@ -109,7 +164,7 @@ class RouteTests(unittest.IsolatedAsyncioTestCase):
         app = FastAPI()
         app.include_router(u.update_router())
         headers = {"origin":"http://127.0.0.1", "x-kondream-update":"1"}
-        with patch.object(u, "fetch", side_effect=TimeoutError()) as fetch:
+        with patch.object(u, "fetch", side_effect=TimeoutError()) as fetch, patch.object(u.time, "sleep"):
             async with httpx.AsyncClient(transport=httpx.ASGITransport(app=app), base_url=headers["origin"]) as c:
                 async def wait():
                     for _ in range(100):
@@ -119,8 +174,8 @@ class RouteTests(unittest.IsolatedAsyncioTestCase):
                     self.fail("update did not finish")
                 await wait()
                 await wait()
-                self.assertEqual(fetch.call_count, 1)
+                self.assertEqual(fetch.call_count, 4)
                 self.assertEqual((await c.post("/v1/update/install")).status_code, 403)
                 await c.post("/v1/update/check", headers=headers)
                 await wait()
-                self.assertEqual(fetch.call_count, 2)
+                self.assertEqual(fetch.call_count, 8)

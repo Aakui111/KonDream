@@ -1,16 +1,19 @@
 """GitHub stable releases. Install beside the running copy, never over user files."""
 import asyncio
 import hashlib
+import http.client
 import json
 import logging
 import os
 import re
 import shutil
+import ssl
 import tempfile
+import time
 import urllib.request
 import zipfile
 from pathlib import Path
-from urllib.error import HTTPError
+from urllib.error import HTTPError, URLError
 
 from fastapi import APIRouter, HTTPException, Request
 
@@ -18,6 +21,9 @@ ROOT = Path(__file__).resolve().parents[1]
 REPO = "xeefish/KonDream"
 API = f"https://api.github.com/repos/{REPO}/releases/latest"
 LOG = logging.getLogger(__name__)
+RANGE_SIZE = 8 * 1024 * 1024
+RETRY_DELAYS = (1, 2, 4)
+NETWORK_ERRORS = (TimeoutError, ConnectionError, URLError, http.client.IncompleteRead, ssl.SSLEOFError)
 
 
 def version(tag):
@@ -56,9 +62,35 @@ def choose(release, current, portable):
     raise ValueError("没有适配当前版本的安装包，请查看发布页")
 
 
-def fetch(url, timeout):
-    req = urllib.request.Request(url, headers={"User-Agent": "KonDream-Updater", "Cache-Control": "no-cache"})
+def fetch(url, timeout, byte_range=None):
+    headers = {"User-Agent": "KonDream-Updater", "Cache-Control": "no-cache"}
+    if byte_range is not None:
+        headers["Range"] = f"bytes={byte_range[0]}-{byte_range[1]}"
+        headers["Accept-Encoding"] = "identity"
+    req = urllib.request.Request(url, headers=headers)
     return urllib.request.urlopen(req, timeout=timeout)
+
+
+def retry_network(exc, attempt, report):
+    if isinstance(exc, HTTPError):
+        exc.close()
+        if exc.code not in (408, 429, 500, 502, 503, 504):
+            raise exc
+    if isinstance(getattr(exc, "reason", None), ssl.SSLCertVerificationError):
+        raise exc
+    if attempt >= len(RETRY_DELAYS):
+        raise exc
+    report(f"连接中断，正在重试（{attempt + 1}/{len(RETRY_DELAYS)}）")
+    time.sleep(RETRY_DELAYS[attempt])
+
+
+def read_release(report):
+    for attempt in range(len(RETRY_DELAYS) + 1):
+        try:
+            with fetch(API, 15) as response:
+                return json.load(response)
+        except NETWORK_ERRORS as exc:
+            retry_network(exc, attempt, report)
 
 
 def download(parts, tag, dest, report):
@@ -71,20 +103,45 @@ def download(parts, tag, dest, report):
                 raise ValueError("发布包缺少 SHA-256 校验信息")
             url = f"https://github.com/{REPO}/releases/download/{tag}/{asset['name']}"
             digest = hashlib.sha256()
-            remaining = asset["size"]
-            with fetch(url, 45) as response:
-                if not response.geturl().startswith("https://"):
-                    raise ValueError("下载地址不安全")
-                while block := response.read(1024 * 1024):
-                    remaining -= len(block)
-                    if remaining < 0:
-                        raise ValueError("下载大小异常")
-                    digest.update(block)
-                    out.write(block)
-                    done += len(block)
-                    report(f"下载中 {done * 100 // total}%")
-            if remaining or "sha256:" + digest.hexdigest() != expected:
+            size = asset["size"]
+            offset = retries = 0
+            while offset < size:
+                end = min(size, offset + RANGE_SIZE) - 1
+                try:
+                    with fetch(url, 60, (offset, end)) as response:
+                        if not response.geturl().startswith("https://"):
+                            raise ValueError("下载地址不安全")
+                        if response.status == 206:
+                            if response.headers.get("Content-Range") != f"bytes {offset}-{end}/{size}":
+                                raise ValueError("下载分段不匹配，请重试")
+                        elif response.status == 200:
+                            # Some proxies ignore Range. Restart this asset only.
+                            if offset:
+                                out.seek(done)
+                                out.truncate()
+                                digest = hashlib.sha256()
+                                offset = 0
+                            end = size - 1
+                        else:
+                            raise ValueError("下载响应异常，请重试")
+                        while offset <= end:
+                            block = response.read(min(256 * 1024, end + 1 - offset))
+                            if not block:
+                                raise http.client.IncompleteRead(b"", end + 1 - offset)
+                            out.write(block)
+                            digest.update(block)
+                            offset += len(block)
+                            report(f"下载中 {(done + offset) * 100 // total}%")
+                        if response.read(1):
+                            raise ValueError("下载大小异常")
+                except NETWORK_ERRORS as exc:
+                    if offset == size:
+                        break  # The final SHA-256 still authenticates all expected bytes.
+                    retry_network(exc, retries, report)
+                    retries += 1
+            if size <= 0 or "sha256:" + digest.hexdigest() != expected:
                 raise ValueError("下载不完整或校验失败")
+            done += size
 
 
 def safe_path(folder, name):
@@ -163,8 +220,7 @@ class Updates:
         return base / ("KonDream-Lite-" + version_tag)
 
     def check(self):
-        with fetch(API, 8) as response:
-            release = json.load(response)
+        release = read_release(lambda message: self.state.update(message=message))
         tag = release["tag_name"]
         if release.get("draft") or release.get("prerelease") or version(tag) <= version(self.current):
             self.state = {"status": "current"}
@@ -216,6 +272,8 @@ class Updates:
             msg = "请检查网络连接后重试"
             if isinstance(exc, HTTPError):
                 msg = f"GitHub 暂不可用（{exc.code}），请稍后重试"
+            elif isinstance(exc, TimeoutError) or isinstance(getattr(exc, "reason", None), TimeoutError):
+                msg = "连接 GitHub 超时，已自动重试，请稍后再试"
             elif isinstance(exc, ValueError) and not isinstance(exc, json.JSONDecodeError):
                 msg = str(exc)
             elif getattr(exc, "errno", None) == 28:
