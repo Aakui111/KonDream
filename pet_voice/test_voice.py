@@ -643,6 +643,57 @@ class AccelerationTests(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(events.count(("create", "mio")), 1)
         self.assertEqual(len([e for e in events if e[0] == "close"]), 2)
 
+    def test_graph_warmup_uses_registered_steps(self):
+        from unittest.mock import Mock
+        from .engine_types import STEPS
+        from .gpu_backup.engine import Voice
+
+        voice = Voice.__new__(Voice)
+        voice.greeting = "おはよう！"
+        voice.info = {}
+        voice.accelerator = None
+        voice.graphs = Mock(slots={})
+        voice.synthesize = Mock()
+        for steps in STEPS:
+            voice.synthesize.reset_mock()
+            voice.warmup(steps)
+            self.assertEqual([call.kwargs["steps"] for call in voice.synthesize.call_args_list],
+                             [steps, steps])
+            self.assertFalse(voice.graphs.warming)
+
+    def test_release_after_warm_switch_rebuilds_selected_voice(self):
+        from fastapi.testclient import TestClient
+        from .server import make_app
+        import time
+
+        class TaggedVoice(Dummy):
+            def __init__(self, character):
+                super().__init__()
+                self.character = character
+
+        for count in (1, 2, 3):
+            app = make_app(lambda: TaggedVoice("sora"), initial_character="sora",
+                           factories={"rust": TaggedVoice}, max_resident=count)
+            with self.subTest(count=count), TestClient(app, base_url="http://127.0.0.1") as client:
+                def wake(character):
+                    client.post("/v1/wake", params={"character": character}, json={}).raise_for_status()
+                    for _ in range(100):
+                        if client.get("/health").json()["status"] == "ready":
+                            break
+                        time.sleep(.01)
+                    else:
+                        self.fail("voice did not become ready")
+                    self.assertEqual(app.state.desk.voice.character, character)
+                    return app.state.desk.voice
+
+                first = wake("sora")
+                wake("mio")
+                cached = wake("sora")
+                if count > 1:
+                    self.assertIs(cached, first)
+                client.post("/v1/release", json={}).raise_for_status()
+                self.assertIsNot(wake("sora"), cached)
+
     async def test_prefetch_endpoint(self):
         from unittest.mock import patch
         from fastapi.testclient import TestClient

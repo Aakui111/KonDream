@@ -877,10 +877,11 @@ def make_app(
                         desk.info = {}
                         desk.error = None
                         desk.phase = "idle"
-                    if factories and target_engine in factories:
-                        desk.factory = _bind_factory(factories[target_engine], target_character)
                     desk.engine = target_engine
                     desk.character = target_character
+                # A warm hit must also change what gets rebuilt after release.
+                if factories and target_engine in factories:
+                    desk.factory = _bind_factory(factories[target_engine], target_character)
             if desk.phase == "idle":
                 desk.phase = "loading"
                 desk.loading = asyncio.create_task(desk.boot())

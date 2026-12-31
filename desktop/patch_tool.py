@@ -375,6 +375,9 @@ def cmd_build(args) -> int:
     bases = [load_manifest(v) for v in from_versions]
     base_names = [b["version"] for b in bases]
     to_ver = args.to_version
+    marker = target / ".patch_version"
+    if marker.is_file() and json.loads(marker.read_text(encoding="utf-8"))["version"] != to_ver:
+        raise ValueError(f"目标目录的 .patch_version 与补丁版本 {to_ver} 不一致")
     cur_files = scan_dir(target)
 
     if len(bases) == 1:
@@ -398,6 +401,11 @@ def cmd_build(args) -> int:
     if not added and not modified and not deleted:
         print(f"无改动（与 {from_ver} 完全一致），未生成补丁。")
         return 0
+
+    # Snapshots exclude installation metadata. Older online updaters only
+    # copy the payload, so explicitly include the new build's version marker.
+    if marker.is_file():
+        modified[".patch_version"] = {"size": marker.stat().st_size, "sha256": sha256_file(marker)}
 
     now = dt.datetime.now().astimezone().isoformat(timespec="seconds")
     patch_name = f"KonDream-Lite-patch-{from_ver}-to-{to_ver}.zip"

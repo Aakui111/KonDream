@@ -1,5 +1,6 @@
 """Stage a local Windows portable build from registered characters and merged models."""
 import argparse
+import json
 import os
 import shutil
 import subprocess
@@ -14,6 +15,7 @@ if __package__ in (None, ""):
 from desktop.compact_weights import export_compact
 from pet_voice.characters import CHARACTERS
 from pet_voice.gpu_fallback import runtime_root
+from pet_voice.updater import installed, version
 
 
 def copy(src, dst):
@@ -57,6 +59,30 @@ def stage_character(spec, out, root=ROOT):
     print(f"{spec.id}: {dest.name}, {spec.voice_reference.name}, {spec.voice_latent.name}", flush=True)
 
 
+def build_launcher(app):
+    # The updater reads the same staged HTML, including when applying old patches.
+    tag = installed(app / "app")
+    numbers = (*version(tag), 0)
+    if any(n > 65535 for n in numbers):
+        raise ValueError(f"Invalid Windows version: {tag}")
+    desktop = ROOT / "desktop"
+    with tempfile.TemporaryDirectory() as temp:
+        header = Path(temp) / "kondream_version.h"
+        header.write_text(
+            "#define KONDREAM_VERSION " + ",".join(map(str, numbers)) + "\n"
+            '#define KONDREAM_VERSION_TEXT "' + ".".join(map(str, numbers)) + '"\n',
+            encoding="ascii",
+        )
+        obj = Path(temp) / "launcher.o"
+        subprocess.run(["windres", "-I", temp, "launcher.rc", "-o", obj], cwd=desktop, check=True)
+        # MinGW's linker cannot reliably write directly to a Unicode project path.
+        launcher = Path(temp) / "KonDream.exe"
+        subprocess.run(["gcc", "-O2", "-municode", "-mwindows", "launcher.c", obj,
+                        "-lshell32", "-o", launcher], cwd=desktop, check=True)
+        copy(launcher, app / launcher.name)
+    (app / ".patch_version").write_text(json.dumps({"version": tag}, indent=2), encoding="utf8")
+
+
 def build(app):
     backup = runtime_root()
     py = Path(sys.base_prefix)
@@ -73,14 +99,6 @@ def build(app):
         music = spec.theme_music(ROOT / "pet_voice/web/theme/bgm")
         print(f"{spec.id} BGM: {music.name if music else 'fallback'}", flush=True)
     app.mkdir(parents=True, exist_ok=True)
-    with tempfile.TemporaryDirectory() as temp:
-        obj = Path(temp) / "launcher.o"
-        subprocess.run(["windres", "launcher.rc", "-o", obj], cwd=desktop, check=True)
-        # MinGW's linker cannot reliably write directly to a Unicode project path.
-        launcher = Path(temp) / "KonDream.exe"
-        subprocess.run(["gcc", "-O2", "-municode", "-mwindows", "launcher.c", obj,
-                        "-lshell32", "-o", launcher], cwd=desktop, check=True)
-        copy(launcher, app / launcher.name)
     for name in ("python.exe", "python312.dll", "python3.dll", "vcruntime140.dll",
                  "vcruntime140_1.dll", "LICENSE.txt"):
         copy(py / name, rt / name)
@@ -95,6 +113,7 @@ def build(app):
             copy(path, out / "pet_voice" / path.name)
     for name in ("web", "rust_runtime", "gpu_backup"):
         tree(ROOT / "pet_voice" / name, out / "pet_voice" / name)
+    build_launcher(app)
     tree(ROOT / "live2d", out / "live2d", ("sound",))
     tree(ROOT / "models/DACVAE", out / "models/DACVAE")
     tree(ROOT / "models/Irodori-TTS-v5-Small", out / "models/Irodori-TTS-v5-Small", ("model.safetensors",))

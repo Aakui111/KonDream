@@ -23,3 +23,5 @@
 选择空的目标目录。构建器会编译启动器，并将各角色的合并权重压缩为 compact.safetensors，同时写入还原用的 header.bin。无需预先运行 compact_weights.py。检查目标目录的 check.txt 和启动日志。切换角色后，分别用 CPU 和 Rust 合成相同的短句，核对角色名、参考路径和音频输出。
 
 未指定 --target 时，输出到 dist/KonDream-Lite。desktop/archive.py 使用此默认目录。构建只生成本地文件，不会发布到 GitHub。
+
+版本号取自 `pet_voice/web/chat.html` 的 `appVersion`，与更新器共用读取逻辑。构建时生成 Windows 版本资源和根目录的 `.patch_version`。例如 `v1.1.3` 对应 Windows 文件版本 `1.1.3.0`。变更版本后请重新构建，再用一致的目标版本生成补丁。

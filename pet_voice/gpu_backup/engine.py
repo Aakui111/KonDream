@@ -207,7 +207,7 @@ class Voice:
         start = time.perf_counter()
         self.synthesize(self.greeting, steps=steps, seed=3000)
         if self.graphs:
-            self.synthesize("[gentle, reassuring]大丈夫だよ。", steps=8, seed=3000)
+            self.synthesize("[gentle, reassuring]大丈夫だよ。", steps=steps, seed=3000)
             self.graphs.warming = False
             self.info["graph_slots"] = len(self.graphs.slots)
         self.info["warmup_s"] = round(time.perf_counter() - start, 3)
