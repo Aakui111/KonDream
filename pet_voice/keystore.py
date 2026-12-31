@@ -9,6 +9,7 @@ import json
 import os
 import subprocess
 import sys
+import threading
 from pathlib import Path
 from typing import Literal
 
@@ -17,6 +18,9 @@ VALID_PROVIDERS = ("deepseek", "gemini")
 STORE_PATH = Path.home() / ".kondream_keys.json"
 _LEGACY_PATH = Path.home() / ".yinqi_pet_keys.json"
 
+
+# Requests use the key file from worker threads.
+_STORE_LOCK = threading.Lock()
 
 _SECRET_SERVICE = "kondream"
 _SECRET_TIMEOUT_S = 15
@@ -111,9 +115,11 @@ def save_key(provider: str, key: str) -> None:
         if _secret_tool("store", provider, f"--label=KonDream {provider} API key", secret=key).returncode:
             raise OSError("Could not save the key to the desktop keyring.")
         return
-    data = _read_store()
-    data[provider] = base64.b64encode(_protect(key.encode("utf-8"))).decode("ascii")
-    _write_store(data)
+    protected = base64.b64encode(_protect(key.encode("utf-8"))).decode("ascii")
+    with _STORE_LOCK:
+        data = _read_store()
+        data[provider] = protected
+        _write_store(data)
 
 
 def load_key(provider: str) -> str:
@@ -125,7 +131,8 @@ def load_key(provider: str) -> str:
         except (OSError, UnicodeDecodeError):
             return ""
         return result.stdout if result.returncode == 0 else ""
-    encoded = _read_store().get(provider)
+    with _STORE_LOCK:
+        encoded = _read_store().get(provider)
     if not isinstance(encoded, str) or not encoded:
         return ""
     try:
@@ -143,10 +150,11 @@ def delete_key(provider: str) -> None:
         if result.returncode and (result.stderr.strip() or load_key(provider)):
             raise OSError("Could not remove the key from the desktop keyring.")
         return
-    data = _read_store()
-    if provider in data:
-        del data[provider]
-        _write_store(data)
+    with _STORE_LOCK:
+        data = _read_store()
+        if provider in data:
+            del data[provider]
+            _write_store(data)
 
 
 def has_key(provider: str) -> bool:

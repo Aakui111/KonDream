@@ -1,7 +1,11 @@
 import asyncio
 import subprocess
 import threading
+import time
 import unittest
+from concurrent.futures import ThreadPoolExecutor
+from pathlib import Path
+from tempfile import TemporaryDirectory
 from unittest.mock import patch
 
 from fastapi import HTTPException
@@ -52,6 +56,30 @@ class SecretToolTests(unittest.TestCase):
             self.assertEqual(keystore.load_key("gemini"), "")
             with self.assertRaisesRegex(OSError, "libsecret"):
                 keystore.save_key("gemini", "x")
+
+
+class FileStoreTests(unittest.TestCase):
+    def test_parallel_saves_keep_both_keys(self):
+        """The Windows key file is shared, and requests now save from worker threads."""
+        read = keystore._read_store
+
+        def slow_read():
+            data = read()
+            time.sleep(0.05)
+            return data
+
+        with TemporaryDirectory() as tmp, \
+                patch.object(keystore, "STORE_PATH", Path(tmp) / "keys.json"), \
+                patch.object(keystore, "_LEGACY_PATH", Path(tmp) / "legacy.json"), \
+                patch.object(keystore, "_use_secret_tool", return_value=False), \
+                patch.object(keystore, "_protect", side_effect=lambda raw: raw), \
+                patch.object(keystore, "_unprotect", side_effect=lambda raw: raw), \
+                patch.object(keystore, "_read_store", side_effect=slow_read):
+            with ThreadPoolExecutor(2) as pool:
+                list(pool.map(keystore.save_key, ("gemini", "deepseek"), ("g", "d")))
+            self.assertEqual((keystore.load_key("gemini"), keystore.load_key("deepseek")), ("g", "d"))
+            keystore.delete_key("gemini")
+            self.assertEqual((keystore.load_key("gemini"), keystore.load_key("deepseek")), ("", "d"))
 
 
 class KeyRouteTests(unittest.IsolatedAsyncioTestCase):
