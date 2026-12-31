@@ -1,4 +1,4 @@
-"""OS-backed local API key storage using Windows DPAPI (no extra dependencies)."""
+"""OS-backed local API key storage: Windows DPAPI, or the Linux desktop keyring via secret-tool."""
 
 from __future__ import annotations
 
@@ -7,6 +7,9 @@ import ctypes
 import ctypes.wintypes as wt
 import json
 import os
+import subprocess
+import sys
+import threading
 from pathlib import Path
 from typing import Literal
 
@@ -14,6 +17,30 @@ Provider = Literal["deepseek", "gemini"]
 VALID_PROVIDERS = ("deepseek", "gemini")
 STORE_PATH = Path.home() / ".kondream_keys.json"
 _LEGACY_PATH = Path.home() / ".yinqi_pet_keys.json"
+
+
+# Requests use the key file from worker threads.
+_STORE_LOCK = threading.Lock()
+
+_SECRET_SERVICE = "kondream"
+_SECRET_TIMEOUT_S = 15
+
+
+def _use_secret_tool() -> bool:
+    return sys.platform.startswith("linux")
+
+
+def _secret_tool(action: str, provider: str, *options: str, secret: str | None = None) -> subprocess.CompletedProcess:
+    """Run secret-tool; the key travels over stdin so it never shows up in the process list."""
+    try:
+        return subprocess.run(
+            ["secret-tool", action, *options, "service", _SECRET_SERVICE, "provider", provider],
+            input=secret, capture_output=True, encoding="utf-8", timeout=_SECRET_TIMEOUT_S,
+        )
+    except FileNotFoundError:
+        raise OSError("secret-tool is not installed (Arch: libsecret, Debian/Ubuntu: libsecret-tools).") from None
+    except subprocess.TimeoutExpired:
+        raise OSError("The desktop keyring did not respond.") from None
 
 
 def _migrate_legacy() -> None:
@@ -84,15 +111,28 @@ def _write_store(data: dict[str, str]) -> None:
 def save_key(provider: str, key: str) -> None:
     if provider not in VALID_PROVIDERS:
         raise ValueError("Unsupported provider")
-    data = _read_store()
-    data[provider] = base64.b64encode(_protect(key.encode("utf-8"))).decode("ascii")
-    _write_store(data)
+    if _use_secret_tool():
+        if _secret_tool("store", provider, f"--label=KonDream {provider} API key", secret=key).returncode:
+            raise OSError("Could not save the key to the desktop keyring.")
+        return
+    protected = base64.b64encode(_protect(key.encode("utf-8"))).decode("ascii")
+    with _STORE_LOCK:
+        data = _read_store()
+        data[provider] = protected
+        _write_store(data)
 
 
 def load_key(provider: str) -> str:
     if provider not in VALID_PROVIDERS:
         return ""
-    encoded = _read_store().get(provider)
+    if _use_secret_tool():
+        try:
+            result = _secret_tool("lookup", provider)
+        except (OSError, UnicodeDecodeError):
+            return ""
+        return result.stdout if result.returncode == 0 else ""
+    with _STORE_LOCK:
+        encoded = _read_store().get(provider)
     if not isinstance(encoded, str) or not encoded:
         return ""
     try:
@@ -104,10 +144,17 @@ def load_key(provider: str) -> str:
 def delete_key(provider: str) -> None:
     if provider not in VALID_PROVIDERS:
         raise ValueError("Unsupported provider")
-    data = _read_store()
-    if provider in data:
-        del data[provider]
-        _write_store(data)
+    if _use_secret_tool():
+        # "clear" also exits non-zero, but silently, when there was nothing to remove.
+        result = _secret_tool("clear", provider)
+        if result.returncode and (result.stderr.strip() or load_key(provider)):
+            raise OSError("Could not remove the key from the desktop keyring.")
+        return
+    with _STORE_LOCK:
+        data = _read_store()
+        if provider in data:
+            del data[provider]
+            _write_store(data)
 
 
 def has_key(provider: str) -> bool:
