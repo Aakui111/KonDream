@@ -8,6 +8,7 @@ import time
 from pathlib import Path
 
 from .characters import CHARACTERS, infer_character_from_id
+from .json_store import read_dict
 
 STORE_PATH = Path.home() / ".kondream_history.json"
 _LEGACY_PATH = Path.home() / ".yinqi_pet_history.json"
@@ -28,13 +29,9 @@ def valid_id(cid: str) -> bool:
     return bool(_ID_RE.match(cid))
 
 
-def _read_all() -> dict[str, dict]:
+def _read_all(*, for_update: bool = False) -> dict[str, dict]:
     _migrate_legacy()
-    try:
-        data = json.loads(STORE_PATH.read_text(encoding="utf-8"))
-        return data if isinstance(data, dict) else {}
-    except (OSError, ValueError):
-        return {}
+    return read_dict(STORE_PATH, for_update=for_update)
 
 
 def _write_all(data: dict[str, dict]) -> None:
@@ -61,6 +58,11 @@ def _make_title(messages: list[dict]) -> str:
 def _infer_character(cid: str, conv: dict | None = None) -> str:
     explicit = conv.get("character") if isinstance(conv, dict) else None
     return infer_character_from_id(cid, explicit if isinstance(explicit, str) else None)
+
+
+def _start_of(conv: dict) -> int:
+    start = conv.get("start")
+    return start if isinstance(start, int) and start > 0 else 0
 
 
 def list_conversations(character: str | None = None) -> list[dict]:
@@ -99,13 +101,22 @@ def load_conversation(cid: str) -> dict | None:
         "character": _infer_character(cid, conv),
         "title": str(conv.get("title") or _make_title(msgs)),
         "updated_at": float(conv.get("updated_at") or 0),
+        "start": _start_of(conv),
         "messages": msgs,
     }
 
 
-def save_conversation(cid: str, messages: list[dict], title: str | None = None, character: str | None = None) -> dict:
+def save_conversation(
+    cid: str,
+    messages: list[dict],
+    title: str | None = None,
+    character: str | None = None,
+    start: int = 0,
+) -> dict:
+    """Save the latest messages. start counts the older ones that are no longer kept."""
     if not valid_id(cid):
         raise ValueError("Invalid conversation id")
+    start += max(0, len(messages) - MAX_MESSAGES)
     cleaned = []
     for msg in messages[-MAX_MESSAGES:]:
         if not isinstance(msg, dict):
@@ -122,14 +133,18 @@ def save_conversation(cid: str, messages: list[dict], title: str | None = None, 
     if not cleaned:
         delete_conversation(cid)
         return {"id": cid, "title": "新对话", "updated_at": time.time(), "count": 0}
-    data = _read_all()
+    data = _read_all(for_update=True)
     now = time.time()
-    conv_char = character if character in CHARACTERS else _infer_character(cid, data.get(cid))
-    conv_title = (title or "").strip()[:32] or _make_title(cleaned)
+    old = data.get(cid)
+    conv_char = character if character in CHARACTERS else _infer_character(cid, old)
+    # Once the first message is dropped, keep the title that was made from it.
+    old_title = str(old.get("title") or "") if start and isinstance(old, dict) else ""
+    conv_title = (title or "").strip()[:32] or old_title or _make_title(cleaned)
     data[cid] = {
         "character": conv_char,
         "title": conv_title,
         "updated_at": now,
+        "start": start,
         "messages": cleaned,
     }
     same_char = [
@@ -150,7 +165,7 @@ def save_conversation(cid: str, messages: list[dict], title: str | None = None, 
 def delete_conversation(cid: str) -> bool:
     if not valid_id(cid):
         return False
-    data = _read_all()
+    data = _read_all(for_update=True)
     if cid in data:
         del data[cid]
         _write_all(data)
