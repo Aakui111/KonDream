@@ -138,8 +138,9 @@ def delete_key(provider: str) -> None:
     if provider not in VALID_PROVIDERS:
         raise ValueError("Unsupported provider")
     if _use_secret_tool():
-        # "clear" also exits non-zero when there was nothing to remove.
-        if _secret_tool("clear", provider).returncode and load_key(provider):
+        # "clear" also exits non-zero, but silently, when there was nothing to remove.
+        result = _secret_tool("clear", provider)
+        if result.returncode and (result.stderr.strip() or load_key(provider)):
             raise OSError("Could not remove the key from the desktop keyring.")
         return
     data = _read_store()

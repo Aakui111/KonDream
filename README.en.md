@@ -38,6 +38,17 @@ The repository does not bundle model weights, Live2D models, the Python environm
 .\.petservice\Scripts\python.exe -m pet_voice.server --chat --open
 ```
 
+### Linux (chat page only)
+
+The server and browser chat page run on Linux without local voice or the desktop pet window. You need Python 3.12 and `secret-tool` (Arch: `libsecret`, Debian/Ubuntu: `libsecret-tools`) to save API keys. Place the `live2d/` folder from the release package in the repository root.
+
+```bash
+python3.12 -m venv .petservice
+.petservice/bin/python -m pip install fastapi uvicorn websockets httpx numpy psutil rich lingua-language-detector==2.1.1 wordfreq==3.1.1 lemminflect==0.2.3
+./start-linux.sh         # start and open the chat page
+./start-linux.sh --stop  # stop
+```
+
 ## License and credits
 
 KonDream is an unofficial fan project. The [KonDream Non-Commercial License 1.0](LICENSE) permits non-commercial use, modification and free redistribution with attribution and the license included. Identify changes in modified versions. Commercial use requires prior written permission from xeefish. Earlier MIT grants remain in effect.

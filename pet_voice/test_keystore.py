@@ -1,8 +1,12 @@
+import asyncio
 import subprocess
+import threading
 import unittest
 from unittest.mock import patch
 
-from . import keystore
+from fastapi import HTTPException
+
+from . import chat, keystore
 
 
 class SecretToolTests(unittest.TestCase):
@@ -37,11 +41,35 @@ class SecretToolTests(unittest.TestCase):
     def test_deleting_a_missing_key_is_fine(self):
         keystore.delete_key("gemini")
 
+    def test_delete_reports_unavailable_keyring(self):
+        failed = subprocess.CompletedProcess([], 1, "", "secret-tool: Could not connect")
+        with patch.object(keystore.subprocess, "run", return_value=failed):
+            with self.assertRaises(OSError):
+                keystore.delete_key("gemini")
+
     def test_missing_secret_tool(self):
         with patch.object(keystore.subprocess, "run", side_effect=FileNotFoundError):
             self.assertEqual(keystore.load_key("gemini"), "")
             with self.assertRaisesRegex(OSError, "libsecret"):
                 keystore.save_key("gemini", "x")
+
+
+class KeyRouteTests(unittest.IsolatedAsyncioTestCase):
+    async def test_slow_keyring_does_not_block_other_requests(self):
+        release = threading.Event()
+        self.addCleanup(release.set)
+        with patch.object(chat, "has_key", side_effect=lambda _: release.wait(5)):
+            request = asyncio.create_task(chat.config())
+            await asyncio.sleep(0.05)
+            self.assertFalse(request.done())
+            release.set()
+            self.assertTrue((await request)["saved"]["gemini"])
+
+    async def test_delete_failure_is_reported(self):
+        with patch.object(chat, "delete_key", side_effect=OSError):
+            with self.assertRaises(HTTPException) as caught:
+                await chat.remove_key("gemini")
+        self.assertEqual(caught.exception.status_code, 500)
 
 
 if __name__ == "__main__":
