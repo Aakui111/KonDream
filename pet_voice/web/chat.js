@@ -412,7 +412,7 @@ async function persistKey(p,remember){
   const val=input.value.trim();
   if(remember){
     if(!val)return;
-    const res=await post('/chat/key',{provider:p,key:val},{},AbortSignal.timeout(10000));
+    const res=await post('/chat/key',{provider:p,key:val},{},AbortSignal.timeout(20000));
     if(res.saved){
       providerSaved[p]=true;
       providerConfig[p]=true;
