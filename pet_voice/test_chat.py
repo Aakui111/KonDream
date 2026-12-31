@@ -332,7 +332,7 @@ class ReplyTests(unittest.IsolatedAsyncioTestCase):
         chat_mod._gemini_client = None
         client = None
         try:
-            with patch("urllib.request.getproxies", return_value={
+            with patch("httpx._utils.getproxies", return_value={
                 "http": "http://127.0.0.1:12003",
                 "https": "http://127.0.0.1:12003",
             }):
