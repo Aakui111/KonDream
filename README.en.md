@@ -12,7 +12,7 @@ Chat with **Shirakami Fubuki** and **Ookami Mio** in English, Japanese or Chines
 
 ## Change the interface language
 
-The v1.1.2 portable release includes the language selector. In v1.1.1, check for updates in Settings, install the update, then close the old app and run `KonDream.exe` from the new folder.
+[v1.1.3](https://github.com/xeefish/KonDream/releases/tag/v1.1.3) retries interrupted downloads and resumes them during the same installation when supported. On v1.1.2, check for updates in Settings. If the download times out, close the app, back up the folder and extract the standalone updater fix beside KonDream.exe. Restart and check again. The standalone fix leaves the version number unchanged.
 
 Open **设置** (Settings), select **English** under **界面语言** (Language), then click **Save**. The change applies to Voice Studio too. Press Esc to discard the preview. The app remembers your choice on restart.
 
@@ -20,7 +20,7 @@ The interface supports Simplified Chinese, English and Japanese. New cloud repli
 
 ## Get started
 
-1. On the releases page, download both parts of the full Windows package. Keep them together and open the file ending in .zip.001 with 7-Zip. Use a patch only if your installed version matches its starting version.
+1. Download both parts of [v1.1.1](https://github.com/xeefish/KonDream/releases/tag/v1.1.1) and open .zip.001 with 7-Zip. Apply the [v1.1.2 patch](https://github.com/xeefish/KonDream/releases/tag/v1.1.2) manually before updating to v1.1.3.
 2. Extract to a writable folder and run **KonDream.exe**. Keep the app and runtime folders beside it. Allow time for the first launch to restore Mio’s model.
 3. Open **Settings**, choose DeepSeek or Gemini and save your own API key. Cloud chat sends your messages and relevant context to that provider and may incur charges. Irodori-TTS synthesizes speech locally.
 4. Choose **Character** to switch companions. Use **Outfit** in the lower left to change clothes. **History** contains past chats and memories. Control the same playlist from **Music** or the player above the chat.
