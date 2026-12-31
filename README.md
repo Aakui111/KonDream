@@ -20,7 +20,7 @@
 
 保存后，新云端回复和互动气泡会使用所选语言，配音仍为日语。日语界面优先显示已有的日语配音文本，原始记录不变。
 
-**升级至 [v1.1.3](https://github.com/xeefish/KonDream/releases/tag/v1.1.3)**　v1.1.2 用户可在「设置」中检查更新。若下载超时，退出程序，备份原目录，将独立修复包解压到含 `KonDream.exe` 的目录，保留 `app/pet_voice/updater.py` 的相对路径，然后重启并检查更新。独立包只修复下载器，不改版本号。v1.1.1 用户请先手动应用 [v1.1.2 补丁](https://github.com/xeefish/KonDream/releases/tag/v1.1.2)。
+**升级至 v1.1.3**　v1.1.2 用户可在「设置」中检查更新。若下载超时，请[手动下载同一份增量补丁](https://github.com/xeefish/KonDream/releases/download/v1.1.3/KonDream-Lite-patch-v1.1.2-to-v1.1.3.zip)，退出程序并备份，在 `KonDream.exe` 旁新建空文件夹，将补丁解压至该文件夹并运行其中的 `应用补丁.cmd`。v1.1.1 用户请先手动应用 [v1.1.2 补丁](https://github.com/xeefish/KonDream/releases/tag/v1.1.2)。
 
 ## 实机预览
 
