@@ -1,4 +1,4 @@
-"""Persistent Rust/CUDA engine adapter used by the Windows desktop service."""
+"""Persistent Rust GPU engine adapter used by the desktop service."""
 
 from __future__ import annotations
 
@@ -6,9 +6,12 @@ import json
 import logging
 import os
 import queue
+import re
+import signal
 import socket
 import struct
 import subprocess
+import sys
 import threading
 import time
 import urllib.error
@@ -24,7 +27,84 @@ from .engine_types import Clip, DEFAULT_STEPS, ROOT, Interrupted, STEPS, canonic
 
 LOG = logging.getLogger(__name__)
 RUNTIME = ROOT / "pet_voice" / "rust_runtime"
-BINARY = RUNTIME / "bin" / "irodori.exe"
+
+
+def _binary_path() -> Path:
+    return RUNTIME / "bin" / ("irodori.exe" if os.name == "nt" else "irodori")
+
+
+def _rust_build() -> str:
+    if os.name == "nt":
+        return "irodori-0.2.0-both-win64-exe-sha256-69055d83f720"
+    return "irodori-0.2.0-vulkan-linux-x86_64-sha256-1182e8871aab"
+
+
+def _configured_backend() -> str:
+    default = "cuda" if os.name == "nt" else "vulkan"
+    return os.environ.get("IRODORI_BACKEND", default).strip().lower() or default
+
+
+def _configured_decoder_math() -> str:
+    default = "fp16_acc32" if os.name == "nt" else "auto"
+    return os.environ.get("IRODORI_DECODER_MATH", default).strip() or default
+
+
+VULKAN_AMPLE_MIB = 6000
+
+
+def _configured_device(backend: str) -> str | None:
+    if "IRODORI_DEVICE" in os.environ:
+        raw = os.environ["IRODORI_DEVICE"].strip()
+        if not raw or raw.lower() == "auto":
+            return None
+        return raw
+    return None
+
+
+def _engine_env(binary: Path) -> dict[str, str]:
+    """Let the engine find the libraries that ship next to it."""
+    env = os.environ.copy()
+    env["PATH"] = str(binary.parent) + os.pathsep + env.get("PATH", "")
+    if os.name != "nt":
+        existing_ld = env.get("LD_LIBRARY_PATH", "")
+        env["LD_LIBRARY_PATH"] = (
+            f"{binary.parent}{os.pathsep}{existing_ld}" if existing_ld else str(binary.parent)
+        )
+    return env
+
+
+def _pick_vulkan_device(binary: Path) -> str | None:
+    """Choose a GPU for Linux: the first with ample memory, otherwise the largest.
+
+    The engine itself always defaults to device 0, which may be a small laptop GPU.
+    """
+    try:
+        result = subprocess.run(
+            [str(binary), "--backend", "vulkan", "devices"],
+            capture_output=True, encoding="utf-8", timeout=15, check=True,
+            env=_engine_env(binary),
+        )
+        devices = json.loads(result.stdout)["vulkan"]
+        sizes = {}
+        for index, description in enumerate(devices):
+            memory = re.search(r"(\d+) MiB", description)
+            if memory and "llvmpipe" not in description:
+                sizes[index] = int(memory.group(1))
+    except (OSError, subprocess.SubprocessError, ValueError, KeyError, TypeError):
+        LOG.warning("Could not list Vulkan devices; using the engine default", exc_info=True)
+        return None
+    if not sizes:
+        return None
+    ample = [index for index, mib in sizes.items() if mib >= VULKAN_AMPLE_MIB]
+    return str(ample[0] if ample else max(sizes, key=sizes.get))
+
+
+def _configured_budget_mib() -> str | None:
+    raw = os.environ.get("IRODORI_BUDGET_MIB", "").strip()
+    return raw or None
+
+
+BINARY = _binary_path()
 REFERENCE = CHARACTERS["fubuki"].voice_reference
 MIO_REFERENCE = CHARACTERS["mio"].voice_reference
 VOICE_PROFILES = {
@@ -36,8 +116,8 @@ VOICE_PROFILES = {
     }
     for char_id, spec in CHARACTERS.items()
 }
-RUST_BUILD = "irodori-0.2.0-both-win64-exe-sha256-69055d83f720"
-DECODER_MATH = os.environ.get("IRODORI_DECODER_MATH", "fp16_acc32").strip() or "fp16_acc32"
+RUST_BUILD = _rust_build()
+DECODER_MATH = _configured_decoder_math()
 STARTUP_TIMEOUT = 180
 PORT_PROBE_INITIAL_DELAY_S = 0.18
 PORT_PROBE_INTERVAL_S = 0.04
@@ -53,6 +133,9 @@ _PREFETCH_INFLIGHT: set[str] = set()
 _PREFETCH_LAST: dict[str, float] = {}
 _PROCESS_JOB_LOCK = threading.Lock()
 _PROCESS_JOB_HANDLE = None
+_PRCTL_LOCK = threading.Lock()
+_LIBC_PRCTL = None
+_PR_SET_PDEATHSIG = 1
 
 
 def _ensure_process_job_handle():
@@ -143,6 +226,57 @@ def _assign_to_kill_on_close_job(proc: subprocess.Popen) -> bool:
         return False
 
 
+def _get_libc_prctl():
+    """Load libc.prctl in the parent before fork() to avoid dynamic-loader locks in child."""
+    global _LIBC_PRCTL
+    if _LIBC_PRCTL is not None:
+        return _LIBC_PRCTL
+    with _PRCTL_LOCK:
+        if _LIBC_PRCTL is None:
+            import ctypes
+
+            libc = ctypes.CDLL("libc.so.6", use_errno=True)
+            prctl = libc.prctl
+            prctl.argtypes = [
+                ctypes.c_int,
+                ctypes.c_ulong,
+                ctypes.c_ulong,
+                ctypes.c_ulong,
+                ctypes.c_ulong,
+            ]
+            prctl.restype = ctypes.c_int
+            _LIBC_PRCTL = prctl
+    return _LIBC_PRCTL
+
+
+def _make_pdeathsig_preexec():
+    """Build a Linux preexec_fn that kills the child if the parent thread/process exits.
+
+    On Linux, PR_SET_PDEATHSIG fires when the calling OS thread terminates, not only
+    when the entire process exits. Callers (e.g. Voice._ensure_started) must run on
+    a thread that outlives the child process, such as Desktop.worker.
+    """
+    if os.name == "nt" or not sys.platform.startswith("linux"):
+        return None
+    prctl = _get_libc_prctl()
+    parent_pid = os.getpid()
+    parent_tid = threading.get_native_id()
+    parent_proc_dir = f"/proc/{parent_pid}"
+    parent_task_dir = f"/proc/{parent_pid}/task/{parent_tid}"
+    pdeathsig = _PR_SET_PDEATHSIG
+    sigkill = int(signal.SIGKILL)
+
+    def _preexec() -> None:
+        if prctl(pdeathsig, sigkill, 0, 0, 0) != 0:
+            os._exit(1)
+        if os.getppid() != parent_pid or (
+            os.path.isdir(parent_proc_dir) and not os.path.exists(parent_task_dir)
+        ):
+            os._exit(1)
+
+    return _preexec
+
+
 def _is_port_listening(port: int, timeout: float = PORT_PROBE_TIMEOUT_S) -> bool:
     """Lightweight loopback TCP check to avoid Winsock SYN backoff before listen()."""
     try:
@@ -224,11 +358,21 @@ class Voice:
             raise ValueError(f"Unsupported voice character: {character!r}")
         profile = VOICE_PROFILES[character]
         expand_compact_safetensors(profile["model"])
-        for path in (BINARY, profile["config"], profile["reference"], profile["model"],
+        binary = _binary_path()
+        for path in (binary, profile["config"], profile["reference"], profile["model"],
                      ROOT / "models/DACVAE/weights.pth"):
             if not path.is_file():
                 raise FileNotFoundError(f"Rust voice runtime asset is missing: {path}")
         self.character = character
+        self._binary = binary
+        self._backend = _configured_backend()
+        self._decoder_math = _configured_decoder_math()
+        self._device = _configured_device(self._backend)
+        if self._device is None and self._backend == "vulkan" and os.name != "nt":
+            self._device = _pick_vulkan_device(binary)
+        self._budget_mib = _configured_budget_mib()
+        self.cuda = self._backend == "cuda"
+        self.accelerator = True
         self._config = profile["config"]
         self._model = profile["model"]
         self._reference = profile["reference"]
@@ -242,10 +386,10 @@ class Voice:
         self._log = None
         self.info = {
             "engine": "Rust RSVK",
-            "engine_revision": RUST_BUILD,
-            "backend": "cuda",
+            "engine_revision": _rust_build(),
+            "backend": self._backend,
             "precision": "bf16",
-            "codec_math": DECODER_MATH,
+            "codec_math": self._decoder_math,
             "character": character,
             "adapter": profile["adapter"],
             "reference": str(self._reference.relative_to(ROOT)),
@@ -278,32 +422,49 @@ class Voice:
             return "(Rust server log is unavailable)"
 
     def _ensure_started(self):
+        """Start the Rust server if needed.
+
+        On Linux, PR_SET_PDEATHSIG ties the child process to the calling OS thread,
+        so call this from a long-lived worker thread (such as Desktop.worker).
+        """
         if self._process and self._process.poll() is None:
             return
         self._process = None
-        if not BINARY.is_file():
-            raise FileNotFoundError(f"Rust engine executable is missing: {BINARY}")
+        # The expanded weights may have been cleaned up since this Voice was created.
+        if getattr(self, "_model", None) is not None:
+            expand_compact_safetensors(self._model)
+        binary = getattr(self, "_binary", None) or _binary_path()
+        if not binary.is_file():
+            raise FileNotFoundError(f"Rust engine executable is missing: {binary}")
+        backend = getattr(self, "_backend", None) or _configured_backend()
+        decoder_math = getattr(self, "_decoder_math", None) or _configured_decoder_math()
+        device = self._device if hasattr(self, "_device") else _configured_device(backend)
+        budget_mib = self._budget_mib if hasattr(self, "_budget_mib") else _configured_budget_mib()
+        preexec_fn = _make_pdeathsig_preexec()
         port = self._free_port()
         self._port = port
         self._base = f"http://127.0.0.1:{port}"
         log_path = ROOT / "outputs" / "rust_tts_server.log"
         log_path.parent.mkdir(parents=True, exist_ok=True)
         self._log = log_path.open("ab", buffering=0)
-        env = os.environ.copy()
-        env["PATH"] = str(BINARY.parent) + os.pathsep + env.get("PATH", "")
+        env = _engine_env(binary)
         env["HF_HUB_OFFLINE"] = "1"
         env["TRANSFORMERS_OFFLINE"] = "1"
         flags = getattr(subprocess, "CREATE_NO_WINDOW", 0)
         args = [
-            str(BINARY), "--config", str(self._config),
-            "--backend", "cuda", "--dtype", "bf16", "--decoder-math", DECODER_MATH,
-            "serve", "--bind", f"127.0.0.1:{port}",
+            str(binary), "--config", str(self._config),
+            "--backend", backend, "--dtype", "bf16", "--decoder-math", decoder_math,
         ]
+        if device is not None:
+            args.extend(["--device", device])
+        if budget_mib is not None:
+            args.extend(["--budget-mib", budget_mib])
+        args.extend(["serve", "--bind", f"127.0.0.1:{port}"])
         try:
             self._process = subprocess.Popen(
                 args, cwd=ROOT, env=env, stdin=subprocess.DEVNULL,
                 stdout=self._log, stderr=subprocess.STDOUT,
-                creationflags=flags, close_fds=True,
+                creationflags=flags, close_fds=True, preexec_fn=preexec_fn,
             )
             _assign_to_kill_on_close_job(self._process)
         except OSError:
@@ -338,16 +499,27 @@ class Voice:
             try:
                 raw, _ = self._urlopen("/healthz", timeout=2)
                 status = json.loads(raw)
-                if status.get("status") == "ok" and status.get("backend") == "cuda":
-                    self.info.update({
+                reported_backend = status.get("backend")
+                backend_ok = (
+                    reported_backend == backend
+                    or (backend == "auto" and reported_backend in ("cuda", "vulkan"))
+                )
+                if status.get("status") == "ok" and backend_ok:
+                    actual_backend = reported_backend or backend
+                    self.cuda = actual_backend == "cuda"
+                    update = {
                         "status": "ready",
+                        "backend": actual_backend,
                         "device": status.get("device"),
                         "setup_ms": status.get("setup_ms"),
                         "sample_rate": status.get("sample_rate", 48000),
                         "rust_server_pid": self._process.pid,
                         "rust_server_port": self._port,
                         "runtime_log": str(log_path.relative_to(ROOT)),
-                    })
+                    }
+                    if "codec_math" in status:
+                        update["codec_math"] = status["codec_math"]
+                    self.info.update(update)
                     return
             except Exception as exc:  # startup remains bounded and reports the process log
                 last_error = exc
@@ -490,10 +662,26 @@ class Voice:
         try:
             raw, _ = self._urlopen("/stats", timeout=3)
             stats = json.loads(raw)
-            return {
-                "rust_cuda_pool_reserved_mib": round(stats.get("cuda", {}).get("pool_reserved", 0) / 2**20),
-                "rust_cuda_pool_used_mib": round(stats.get("cuda", {}).get("pool_used", 0) / 2**20),
-            }
+            if "cuda" in stats:
+                cuda_stats = stats.get("cuda") or {}
+                return {
+                    "rust_cuda_pool_reserved_mib": round(cuda_stats.get("pool_reserved", 0) / 2**20),
+                    "rust_cuda_pool_used_mib": round(cuda_stats.get("pool_used", 0) / 2**20),
+                }
+            mem = stats.get("memory")
+            if mem is None and isinstance(stats.get("info"), dict):
+                mem = stats["info"].get("memory")
+            if isinstance(mem, dict):
+                return {
+                    "rust_vulkan_pool_reserved_mib": round(mem.get("reserved", 0) / 2**20),
+                    "rust_vulkan_pool_used_mib": round(mem.get("active", 0) / 2**20),
+                }
+            if getattr(self, "_backend", "cuda") == "cuda":
+                return {
+                    "rust_cuda_pool_reserved_mib": 0,
+                    "rust_cuda_pool_used_mib": 0,
+                }
+            return {}
         except Exception:
             return {}
 

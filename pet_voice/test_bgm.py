@@ -33,6 +33,16 @@ def _make_wav_bytes() -> bytes:
     return header + (b"\x00" * data_size)
 
 
+def setUpModule():
+    """Keep app shutdown in tests from deleting the real expanded model."""
+    from unittest.mock import patch
+    from . import server
+
+    cleanup = patch.object(server, "cleanup_compact_safetensors")
+    cleanup.start()
+    unittest.addModuleCleanup(cleanup.stop)
+
+
 class BgmTests(unittest.IsolatedAsyncioTestCase):
     def setUp(self):
         root = Path(self.enterContext(TemporaryDirectory()))

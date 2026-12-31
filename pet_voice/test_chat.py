@@ -14,6 +14,16 @@ def gemini_result(content,reason="STOP"):
 def result(content,reason="stop"):
     return httpx.Response(200,json={"choices":[{"finish_reason":reason,"message":{"content":content}}]})
 
+def setUpModule():
+    """Keep app shutdown in tests from deleting the real expanded model."""
+    from unittest.mock import patch
+    from . import server
+
+    cleanup = patch.object(server, "cleanup_compact_safetensors")
+    cleanup.start()
+    unittest.addModuleCleanup(cleanup.stop)
+
+
 class ReplyTests(unittest.IsolatedAsyncioTestCase):
     def setUp(self):
         root = Path(self.enterContext(TemporaryDirectory()))
