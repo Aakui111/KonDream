@@ -6,9 +6,11 @@ import json
 import logging
 import os
 import queue
+import signal
 import socket
 import struct
 import subprocess
+import sys
 import threading
 import time
 import urllib.error
@@ -60,6 +62,14 @@ _PREFETCH_INFLIGHT: set[str] = set()
 _PREFETCH_LAST: dict[str, float] = {}
 _PROCESS_JOB_LOCK = threading.Lock()
 _PROCESS_JOB_HANDLE = None
+_DEFAULT_LINUX_TILE = "1024"
+_MAX_TILE = 65536
+_PRCTL_LOCK = threading.Lock()
+_LIBC_PRCTL = None
+_PR_SET_PDEATHSIG = 1
+_SPAWN_LOCK = threading.Lock()
+_SPAWN_QUEUE: queue.SimpleQueue | None = None
+_SPAWN_THREAD: threading.Thread | None = None
 
 
 class RuntimeBinaryMissingError(FileNotFoundError):
@@ -201,6 +211,134 @@ def _assign_to_kill_on_close_job(proc: subprocess.Popen) -> bool:
     except Exception as exc:
         LOG.warning("Could not bind child pid=%s to kill-on-close Job Object: %s", getattr(proc, "pid", None), exc)
         return False
+
+
+def _configured_tile(*, system: str | None = None) -> str | None:
+    """Return the --tile value to pass, or None to omit it.
+
+    Linux defaults to 1024 to avoid CUDA OOM on 4 GB GPUs when other apps use
+    VRAM (upstream Irodori defaults to 4096). Other platforms keep engine
+    defaults unless IRODORI_TILE is explicitly set.
+    """
+    plat = sys.platform if system is None else system
+    default = _DEFAULT_LINUX_TILE if plat.startswith("linux") else None
+    text = os.environ.get("IRODORI_TILE", "").strip()
+    if not text:
+        return default
+    if text.isascii() and text.isdigit():
+        # Bound the conversion even for inputs longer than Python's int digit limit.
+        digits = text.lstrip("0") or "0"
+        if len(digits) <= len(str(_MAX_TILE)) and int(digits) <= _MAX_TILE:
+            return digits
+    LOG.warning(
+        "Invalid IRODORI_TILE; expected a decimal integer from 0 to %d; using platform default",
+        _MAX_TILE,
+    )
+    return default
+
+
+def _get_libc_prctl():
+    """Load libc.prctl in the parent process before fork() (avoids child dlopen locks)."""
+    global _LIBC_PRCTL
+    if _LIBC_PRCTL is not None:
+        return _LIBC_PRCTL
+    with _PRCTL_LOCK:
+        if _LIBC_PRCTL is None:
+            import ctypes
+
+            libc = ctypes.CDLL("libc.so.6", use_errno=True)
+            prctl = libc.prctl
+            prctl.argtypes = [
+                ctypes.c_int, ctypes.c_ulong, ctypes.c_ulong,
+                ctypes.c_ulong, ctypes.c_ulong,
+            ]
+            prctl.restype = ctypes.c_int
+            _LIBC_PRCTL = prctl
+    return _LIBC_PRCTL
+
+
+def _make_pdeathsig_preexec(*, prctl, parent_pid: int, parent_tid: int):
+    """Build a child preexec that ties PR_SET_PDEATHSIG to a long-lived parent thread."""
+    sigkill = int(signal.SIGKILL)
+    parent_task_dir = f"/proc/{parent_pid}/task/{parent_tid}"
+
+    def _preexec() -> None:
+        if (
+            prctl(_PR_SET_PDEATHSIG, sigkill, 0, 0, 0) != 0
+            or os.getppid() != parent_pid
+            or not os.path.exists(parent_task_dir)
+        ):
+            os._exit(1)
+
+    return _preexec
+
+
+def _spawn_worker_loop(jobs: queue.SimpleQueue) -> None:
+    """Run engine Popen calls for the lifetime of this process on one dedicated thread."""
+    while True:
+        fn, args, kwargs, done, box = jobs.get()
+        try:
+            box.append(fn(*args, **kwargs))
+        except BaseException as exc:
+            box.append(exc)
+        finally:
+            done.set()
+            del fn, args, kwargs, done, box
+
+
+def _ensure_spawn_thread() -> queue.SimpleQueue:
+    global _SPAWN_QUEUE, _SPAWN_THREAD
+    with _SPAWN_LOCK:
+        if _SPAWN_THREAD is None or not _SPAWN_THREAD.is_alive():
+            jobs: queue.SimpleQueue = queue.SimpleQueue()
+            thread = threading.Thread(
+                target=_spawn_worker_loop,
+                args=(jobs,),
+                name="irodori-pdeathsig-spawn",
+                daemon=True,
+            )
+            thread.start()
+            _SPAWN_QUEUE = jobs
+            _SPAWN_THREAD = thread
+        return _SPAWN_QUEUE
+
+
+def _spawn_on_persistent_thread(fn, *args, **kwargs):
+    jobs = _ensure_spawn_thread()
+    done = threading.Event()
+    box: list = []
+    jobs.put((fn, args, kwargs, done, box))
+    # As with a direct Popen, don't abandon a launch that could still create a child.
+    done.wait()
+    result = box[0]
+    if isinstance(result, BaseException):
+        raise result
+    return result
+
+
+def _popen_on_spawn_thread(args, popen_kwargs):
+    prctl = _get_libc_prctl()
+    kwargs = dict(popen_kwargs)
+    kwargs["preexec_fn"] = _make_pdeathsig_preexec(
+        prctl=prctl,
+        parent_pid=os.getpid(),
+        parent_tid=threading.get_native_id(),
+    )
+    return subprocess.Popen(args, **kwargs)
+
+
+def _popen_engine_process(args, *, system: str | None = None, **popen_kwargs):
+    """Launch Irodori with Linux PR_SET_PDEATHSIG(SIGKILL) via a long-lived spawn thread.
+
+    Linux pdeathsig fires when the *thread* that called fork() exits, not only when
+    the whole process exits. Routing fork through a persistent spawn thread keeps
+    children alive when a short-lived caller thread finishes, while still having the
+    kernel kill them immediately if the Python server is killed (including SIGKILL).
+    """
+    plat = sys.platform if system is None else system
+    if not plat.startswith("linux"):
+        return subprocess.Popen(args, **popen_kwargs)
+    return _spawn_on_persistent_thread(_popen_on_spawn_thread, args, popen_kwargs)
 
 
 def _is_port_listening(port: int, timeout: float = PORT_PROBE_TIMEOUT_S) -> bool:
@@ -364,6 +502,8 @@ class Voice:
         binary = getattr(self, "_binary", BINARY)
         if not binary.is_file():
             raise RuntimeBinaryMissingError(f"Rust engine executable is missing: {binary}")
+        tile = _configured_tile()
+        self.info["tile_requested"] = tile
         port = self._free_port()
         self._port = port
         self._base = f"http://127.0.0.1:{port}"
@@ -379,19 +519,23 @@ class Voice:
             str(binary), "--config", str(self._config),
             "--backend", "cuda", "--dtype", "bf16", "--decoder-math",
             getattr(self, "_decoder_math", DECODER_MATH),
-            "serve", "--bind", f"127.0.0.1:{port}",
         ]
+        if tile is not None:
+            args.extend(["--tile", tile])
+        args.extend(["serve", "--bind", f"127.0.0.1:{port}"])
         try:
-            self._process = subprocess.Popen(
+            self._process = _popen_engine_process(
                 args, cwd=ROOT, env=env, stdin=subprocess.DEVNULL,
                 stdout=self._log, stderr=subprocess.STDOUT,
                 creationflags=flags, close_fds=True,
             )
             _assign_to_kill_on_close_job(self._process)
-        except OSError as exc:
+        except BaseException as exc:
             self._close_log()
             self._base = None
             self._port = None
+            if not isinstance(exc, OSError):
+                raise
             if not binary.is_file():
                 raise RuntimeBinaryMissingError(
                     f"Rust engine executable disappeared before launch: {binary}"

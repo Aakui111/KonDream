@@ -94,6 +94,12 @@ export KONDREAM_IRODORI_DECODER_MATH=auto
 
 KonDream passes `--decoder-math auto`, which overrides the YAML setting. Irodori selects a decoder mode based on the GPU and cuBLASLt support; inspect the actual `codec_math` in `/healthz`. The main model's `dtype` is a separate field (KonDream requests `bf16`). `KONDREAM_IRODORI_DECODER_MATH` takes precedence over the legacy `IRODORI_DECODER_MATH` variable.
 
+### 显存占用与 `--tile` 默认参数
+
+Irodori v0.2.0 上游 CLI 将 `--tile` 定义为全局参数，默认值为 `4096`。社区贡献者 stwi13 在 Arch Linux、RTX 3050 Laptop 4GB、驱动 620.85.02 和官方 v0.2.0 CUDA build 上实测：其他应用已占用约 1.2GB 显存时，使用上游默认参数合成会报 `CUDA_ERROR_OUT_OF_MEMORY`；追加 `--tile 1024` 后可以正常合成。该卡以 24 步生成 5.6 秒音频约需 1.4 秒；同一卡上的 Vulkan 路径约需 4.8 秒。这些是社区测试者的实测数据，不是本机 GPU 测试；本机仍未验证 CUDA 合成。
+
+为降低 4GB 显存设备上的默认占用，Linux 在 `IRODORI_TILE` 未设置或值为空/全空白时，运行 Irodori 默认追加 `--tile 1024`；Windows 和其他非 Linux 平台在未设置时不传 `--tile`，沿用 Irodori 自身默认值。显式设置 `IRODORI_TILE` 时，合法值会在所有平台传入；值必须是 ASCII 十进制整数且范围为 `0`–`65536`。例如，设为 `4096` 可恢复 Irodori v0.2.0 上游默认 tile 值。非法值会记录 warning 并回退到平台默认值。
+
 ## 6. Health and synthesis smoke test
 
 After the runtime and one character's assets are in place, run this from the project root. **This test uses the GPU.** The adapter starts Irodori on an available loopback port, validates `GET /healthz`, sends one request to `POST /v1/irodori/synthesize`, and stops the child when finished. The WAV is checked in memory. The example uses Fubuki; use `Voice("mio")` for Mio's assets.
@@ -150,6 +156,10 @@ curl --noproxy '*' http://127.0.0.1:8876/health
 ```
 
 Expect `voice_enabled: false` with `status: idle` on this service endpoint. Synthesis and voice monitoring are disabled. Irodori's `/healthz` is a different endpoint on the Rust child's port. `./start.sh --no-open --port 8876` explicitly suppresses browser launch; this is also the default. `--open` requests opening the local page. `start.sh` always launches with `--no-voice`, regardless of `--no-open`.
+
+### 服务端异常退出时的 Irodori 子进程回收
+
+Linux 服务为 `irodori` 子进程设置 `PR_SET_PDEATHSIG(SIGKILL)`。Linux 的 parent-death signal 绑定到发起 fork 的线程，因此子进程统一由常驻 spawn 线程启动；若由一次性 HTTP 请求线程 fork，请求线程结束时可能连带立即杀死 Irodori。常驻 spawn 线程避免这一误杀，同时使服务端即使被 `SIGKILL` 终止，内核也会向 Irodori 发送 `SIGKILL`，避免留下孤儿子进程。正常使用 `./stop.sh` 仍走原有的优雅停止流程。
 
 ### Manual Linux TUI
 

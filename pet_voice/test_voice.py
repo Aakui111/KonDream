@@ -4,10 +4,18 @@ import asyncio
 import base64
 import io
 import json
+import os
+import select
+import signal
+import subprocess
+import sys
+import time
 import unittest
 import wave
+from contextlib import contextmanager
 from pathlib import Path
 from tempfile import TemporaryDirectory
+from textwrap import dedent
 
 import numpy as np
 from fastapi import HTTPException
@@ -22,14 +30,9 @@ from .runtime_paths import (
     MARKER_CONTENT, MARKER_NAME, PROJECT_ROOT, ensure_project_directory,
 )
 
-TEST_TEMP_ROOT = Path(__file__).resolve().parents[1] / ".cache" / "irodori" / "test-runs"
-
-
 def _project_tempdir(prefix="test-"):
-    ensure_project_directory(
-        PROJECT_ROOT, Path(".cache") / "irodori" / "test-runs", create=True
-    )
-    temp = TemporaryDirectory(prefix=prefix, dir=TEST_TEMP_ROOT)
+    root = ensure_project_directory(PROJECT_ROOT, Path(".cache/tmp"), create=True)
+    temp = TemporaryDirectory(prefix=prefix, dir=root)
     (Path(temp.name) / MARKER_NAME).write_text(MARKER_CONTENT, encoding="utf-8")
     return temp
 
@@ -1241,8 +1244,7 @@ class RuntimeEngineTests(unittest.TestCase):
         return voice
 
     def test_linux_startup_argv_environment_and_actual_health_metadata(self):
-        import os
-        from pathlib import Path
+        from types import SimpleNamespace
         from unittest.mock import patch
         from . import engine
         from .runtime_paths import RuntimeSession
@@ -1294,22 +1296,29 @@ class RuntimeEngineTests(unittest.TestCase):
 
             with (
                 patch.dict(os.environ, {
+                    "IRODORI_TILE": "",
                     "LD_LIBRARY_PATH": "/existing/cuda/libs",
                     "IRODORI_MODELS": "/must/not/inherit",
                     "IRO_CUDA_TF32": "1",
                 }),
+                patch.object(engine, "sys", SimpleNamespace(platform="linux")),
                 patch.object(engine, "build_child_environment", side_effect=linux_child_environment),
                 patch.object(engine, "runtime_revision", side_effect=linux_runtime_revision),
                 patch.object(engine, "create_runtime_session", return_value=session),
                 patch.object(engine, "_is_port_listening", return_value=True),
                 patch.object(engine, "_assign_to_kill_on_close_job", return_value=False),
+                patch.object(engine, "_get_libc_prctl"),
+                patch.object(engine.signal, "SIGKILL", 9, create=True),
                 patch.object(engine.subprocess, "Popen", side_effect=fake_popen),
                 patch.object(engine.time, "sleep"),
             ):
                 voice._urlopen = lambda path, payload=None, timeout=5: (
                     json.dumps(health).encode("utf-8"), {}
                 )
-                voice._ensure_started()
+                try:
+                    voice._ensure_started()
+                finally:
+                    voice._close_log()
 
             args = captured["args"]
             self.assertEqual(args[:7], [
@@ -1317,10 +1326,12 @@ class RuntimeEngineTests(unittest.TestCase):
                 "--dtype", "bf16",
             ])
             self.assertEqual(args[7:9], ["--decoder-math", "auto"])
-            self.assertEqual(args[9:12], ["serve", "--bind", f"127.0.0.1:{voice._port}"])
+            self.assertEqual(args[9:11], ["--tile", "1024"])
+            self.assertEqual(args[11:14], ["serve", "--bind", f"127.0.0.1:{voice._port}"])
             self.assertIsInstance(args, list)
             kwargs = captured["kwargs"]
             self.assertEqual(kwargs["cwd"], engine.ROOT)
+            self.assertTrue(callable(kwargs["preexec_fn"]))
             self.assertEqual(kwargs["env"]["LD_LIBRARY_PATH"], f"{binary_dir}:/existing/cuda/libs")
             self.assertNotIn("IRODORI_MODELS", kwargs["env"])
             self.assertNotIn("IRO_CUDA_TF32", kwargs["env"])
@@ -1335,9 +1346,54 @@ class RuntimeEngineTests(unittest.TestCase):
             self.assertEqual(voice.info["backend"], "cuda")
             self.assertEqual(voice.info["precision"], "bf16")
             self.assertEqual(voice.info["codec_math"], "tf32")
+            self.assertEqual(voice.info["tile_requested"], "1024")
             self.assertIn("linux", voice.info["engine_revision"])
             self.assertIn("tf32", voice.info["engine_revision"])
-            voice._close_log()
+
+    def test_windows_startup_keeps_default_popen_args(self):
+        from types import SimpleNamespace
+        from unittest.mock import Mock, patch
+        from . import engine
+        from .runtime_paths import RuntimeSession
+
+        with _project_tempdir(prefix="irodori-win-argv-") as tmp:
+            root = Path(tmp)
+            binary = root / "irodori.exe"
+            binary.touch()
+            session = RuntimeSession(root, root / "cuda", root / "tmp", root / "server.log")
+            voice = self._fake_voice(engine, binary)
+            voice._free_port = lambda: 41234
+            voice._urlopen = lambda *a, **kw: (
+                b'{"status":"ok","backend":"cuda","dtype":"bf16","codec_math":"tf32","sample_rate":48000}',
+                {},
+            )
+            process = Mock(pid=4321)
+            process.poll.return_value = None
+            with (
+                patch.dict(os.environ, {"IRODORI_TILE": ""}),
+                patch.object(engine, "sys", SimpleNamespace(platform="win32")),
+                patch.object(engine, "create_runtime_session", return_value=session),
+                patch.object(engine, "build_child_environment", return_value={}),
+                patch.object(engine, "_is_port_listening", return_value=True),
+                patch.object(engine, "_assign_to_kill_on_close_job", return_value=True),
+                patch.object(engine, "_get_libc_prctl") as get_prctl,
+                patch.object(engine.subprocess, "Popen", return_value=process) as popen,
+                patch.object(engine.time, "sleep"),
+            ):
+                try:
+                    voice._ensure_started()
+                finally:
+                    voice._close_log()
+
+            popen.assert_called_once()
+            self.assertEqual(popen.call_args.args, ([
+                str(binary), "--config", str(voice._config), "--backend", "cuda",
+                "--dtype", "bf16", "--decoder-math", "auto", "serve", "--bind",
+                "127.0.0.1:41234",
+            ],))
+            self.assertNotIn("preexec_fn", popen.call_args.kwargs)
+            self.assertIsNone(voice.info["tile_requested"])
+            get_prctl.assert_not_called()
 
     def test_synthesize_uses_native_http_payload_and_pcm16_wav_response(self):
         import json
@@ -1523,6 +1579,216 @@ class RuntimeEngineTests(unittest.TestCase):
             engine.RuntimeStartupError, "still running after stop timeout; refusing to reuse it"
         ):
             voice._ensure_started()
+
+
+class EngineTileAndPdeathsigTests(unittest.TestCase):
+    def test_configured_tile_defaults_and_overrides(self):
+        from unittest.mock import patch
+        from . import engine
+
+        with patch.dict(os.environ):
+            os.environ.pop("IRODORI_TILE", None)
+            self.assertEqual(engine._configured_tile(system="linux"), "1024")
+            self.assertIsNone(engine._configured_tile(system="win32"))
+            self.assertIsNone(engine._configured_tile(system="darwin"))
+        for raw, expected in (
+            ("4096", "4096"), ("0", "0"), ("65536", "65536"), (" 2048 ", "2048"),
+            ("0" * 5000 + "2048", "2048"),
+        ):
+            with patch.dict(os.environ, {"IRODORI_TILE": raw}):
+                self.assertEqual(engine._configured_tile(system="linux"), expected)
+                self.assertEqual(engine._configured_tile(system="win32"), expected)
+        for bad in ("-1", "65537", "abc", "1.5", "１", "9" * 5000):
+            with patch.dict(os.environ, {"IRODORI_TILE": bad}):
+                with self.assertLogs(engine.LOG, level="WARNING") as logs:
+                    self.assertEqual(engine._configured_tile(system="linux"), "1024")
+                    self.assertIsNone(engine._configured_tile(system="win32"))
+                self.assertEqual(len(logs.records), 2)
+
+    def test_pdeathsig_preexec_checks_prctl_and_parent(self):
+        from unittest.mock import Mock, patch
+        from . import engine
+
+        for result, ppid, task_exists in ((0, 4242, True), (-1, 4242, True), (0, 1, True), (0, 4242, False)):
+            with (
+                self.subTest(result=result, ppid=ppid, task_exists=task_exists),
+                patch.object(engine.signal, "SIGKILL", 9, create=True),
+                patch.object(engine.os, "getppid", return_value=ppid),
+                patch.object(engine.os.path, "exists", return_value=task_exists) as exists,
+                patch.object(engine.os, "_exit") as exit_mock,
+            ):
+                prctl = Mock(return_value=result)
+                engine._make_pdeathsig_preexec(prctl=prctl, parent_pid=4242, parent_tid=4243)()
+                prctl.assert_called_once_with(1, 9, 0, 0, 0)
+                if result == 0 and ppid == 4242:
+                    exists.assert_called_once_with("/proc/4242/task/4243")
+                if result == 0 and ppid == 4242 and task_exists:
+                    exit_mock.assert_not_called()
+                else:
+                    exit_mock.assert_called_once_with(1)
+
+    def test_spawn_routing_uses_persistent_thread_for_linux_only(self):
+        import threading
+        from unittest.mock import patch
+        from . import engine
+
+        calls = []
+
+        def fake_popen(args, **kwargs):
+            calls.append((threading.get_native_id(), kwargs))
+            return object()
+
+        caller_tids = []
+
+        def caller(system):
+            caller_tids.append(threading.get_native_id())
+            engine._popen_engine_process(["dummy"], system=system, stdout=-1)
+
+        threads = [threading.Thread(target=caller, args=("linux",), daemon=True) for _ in range(2)]
+        with (
+            patch.object(engine.subprocess, "Popen", side_effect=fake_popen) as popen,
+            patch.object(engine, "_get_libc_prctl", return_value=lambda *a: 0) as get_prctl,
+            patch.object(engine.signal, "SIGKILL", 9, create=True),
+        ):
+            for t in threads:
+                t.start()
+            for t in threads:
+                t.join(timeout=10)
+                self.assertFalse(t.is_alive())
+            get_prctl.reset_mock()
+            engine._popen_engine_process(["dummy"], system="win32", stdout=-1)
+            get_prctl.assert_not_called()
+
+            error = OSError("mock spawn failure")
+            popen.side_effect = error
+            with self.assertRaises(OSError) as raised:
+                engine._popen_engine_process(["dummy"], system="linux")
+            self.assertIs(raised.exception, error)
+            self.assertTrue(engine._SPAWN_THREAD.is_alive())
+
+        self.assertEqual(len(calls), 3)
+        spawn_tid_1, kw1 = calls[0]
+        spawn_tid_2, kw2 = calls[1]
+        self.assertEqual(spawn_tid_1, spawn_tid_2)
+        self.assertNotIn(spawn_tid_1, caller_tids)
+        self.assertIn("preexec_fn", kw1)
+        self.assertIn("preexec_fn", kw2)
+        win_tid, win_kw = calls[2]
+        self.assertEqual(win_kw, {"stdout": -1})
+        self.assertEqual(win_tid, threading.get_native_id())
+        self.assertNotEqual(win_tid, spawn_tid_1)
+
+
+@unittest.skipUnless(sys.platform.startswith("linux"), "Linux process semantics only")
+class LinuxEngineProcessTests(unittest.TestCase):
+    @contextmanager
+    def _helper(self, source):
+        import ctypes
+        from . import engine
+
+        # Adopt orphaned grandchildren in this test so even a non-reaping PID 1
+        # cannot leave zombies. Wait only for children in the helper's own group.
+        prctl = engine._get_libc_prctl()
+        initial = ctypes.c_int()
+
+        def subreaper(option, arg):
+            if prctl(option, arg, 0, 0, 0) != 0:
+                errno = ctypes.get_errno()
+                raise OSError(errno, os.strerror(errno))
+
+        subreaper(37, ctypes.addressof(initial))  # PR_GET_CHILD_SUBREAPER
+        subreaper(36, 1)  # PR_SET_CHILD_SUBREAPER
+        try:
+            with _project_tempdir(prefix="pdeathsig-") as tmp, subprocess.Popen(
+                [sys.executable, "-B", "-E", "-s", "-c", dedent(source)],
+                cwd=PROJECT_ROOT,
+                env={
+                    "PATH": os.defpath, "HOME": tmp, "TMPDIR": tmp, "TMP": tmp, "TEMP": tmp,
+                    "XDG_CACHE_HOME": tmp, "XDG_CONFIG_HOME": tmp, "XDG_DATA_HOME": tmp,
+                },
+                start_new_session=True, stdin=subprocess.DEVNULL, stdout=subprocess.PIPE,
+            ) as helper:
+                try:
+                    yield helper
+                finally:
+                    # Also covers a child created before the helper could report its PID.
+                    try:
+                        os.killpg(helper.pid, signal.SIGKILL)
+                    except ProcessLookupError:
+                        pass
+                    helper.wait(timeout=5)
+                    deadline = time.monotonic() + 5
+                    while True:
+                        try:
+                            pid, _ = os.waitpid(-helper.pid, os.WNOHANG)
+                        except ChildProcessError:
+                            break
+                        if not pid:
+                            self.assertLess(time.monotonic(), deadline, "test process group did not exit")
+                            time.sleep(0.02)
+        finally:
+            subreaper(36, initial.value)
+
+    def test_child_survives_short_lived_caller_thread(self):
+        with self._helper("""
+            import subprocess, sys, threading, time
+            from pet_voice.engine import _popen_engine_process
+
+            children = []
+
+            def caller():
+                children.append(_popen_engine_process(
+                    [sys.executable, "-B", "-c", "import time; time.sleep(20)"],
+                    stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL,
+                ))
+
+            thread = threading.Thread(target=caller)
+            thread.start()
+            thread.join(timeout=10)
+            if thread.is_alive() or not children:
+                raise RuntimeError("caller thread did not complete the spawn")
+            child, = children
+            try:
+                time.sleep(0.5)
+                if child.poll() is not None:
+                    raise RuntimeError("child died when its caller thread exited")
+            finally:
+                child.kill()
+                child.wait(timeout=5)
+        """) as helper:
+            self.assertEqual(helper.wait(timeout=15), 0)
+
+    def test_child_is_killed_and_reaped_after_parent_sigkill(self):
+        with self._helper("""
+            import subprocess, sys
+            from pet_voice.engine import _popen_engine_process
+
+            child = _popen_engine_process(
+                [sys.executable, "-B", "-c", "import time; time.sleep(20)"],
+                stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL,
+            )
+            print(child.pid, flush=True)
+            child.wait(timeout=30)
+        """) as helper:
+            ready, _, _ = select.select([helper.stdout], [], [], 10)
+            self.assertTrue(ready, "outer helper did not report child PID in time")
+            data = os.read(helper.stdout.fileno(), 128).strip()
+            self.assertTrue(data.isdigit(), f"unexpected helper output: {data!r}")
+            child_pid = int(data)
+            stat = Path(f"/proc/{child_pid}/stat").read_text(encoding="utf-8")
+            self.assertNotIn(stat.rsplit(")", 1)[1].split()[0], ("Z", "X", "x"))
+
+            # Kill just the outer server here; group cleanup only runs after the assertion.
+            helper.kill()
+            self.assertEqual(helper.wait(timeout=5), -signal.SIGKILL)
+            deadline = time.monotonic() + 3
+            while True:
+                pid, status = os.waitpid(child_pid, os.WNOHANG)
+                if pid:
+                    self.assertEqual(os.waitstatus_to_exitcode(status), -signal.SIGKILL)
+                    break
+                self.assertLess(time.monotonic(), deadline, f"child {child_pid} survived parent SIGKILL")
+                time.sleep(0.02)
 
 
 if __name__ == "__main__":
