@@ -369,24 +369,24 @@
           {zh:'今天轮到我被夸了？有点害羞呀。',ja:'今日はわたしが褒められる番？ちょっと照れるなあ。',en:'My turn to get praised? Now I’m a little shy.',pose:'shy'},
           {zh:'嗯，好安心。就这样歇一会儿吧。',ja:'うん、ほっとするね。このまま少し休もうか。',en:'Mm, that’s soothing. Let’s rest for a bit.',pose:'smile'},
         ],
-        cheek: [
-          {zh:'唔，戳脸的话我会笑场啦！',ja:'もう、ほっぺをつつかれると笑っちゃうよ！',en:'Hey, I can’t keep a straight face if you poke my cheek!',pose:'joy'},
-          {zh:'咦，脸上沾了什么吗？在哪儿呀？',ja:'えっ、ほっぺに何かついてる？どこどこ？',en:'Is there something on my cheek? Where?',pose:'surprise'},
-        ],
         mouth: [
           {zh:'啊——啊——试听完毕！听得清吗？',ja:'あー、あー、マイクテスト！ちゃんと聞こえる？',en:'Ah, ah, mic check! Can you hear me?',pose:'smile'},
           {zh:'嘘，是要说悄悄话吗？',ja:'しーっ、内緒のお話かな？',en:'Shh, is it a secret?',pose:'question'},
           {zh:'预备，一起说，努努！',ja:'せーの、ぬんぬん！',en:'Ready? Together now, nun-nun!',pose:'joy'},
         ],
-        ribbon: [
-          {zh:'蝴蝶结系得怎么样？今天一次就成功啦！',ja:'リボン、きれいに結べてる？今日は一回でできたよ！',en:'How’s my bow? I got it on the first try today!',pose:'doya'},
-          {zh:'这里要是再加一颗星星，会不会太多啦？',ja:'ここにもう一つ星をつけたら、多すぎるかな？',en:'Would one more star here be too much?',pose:'question'},
+        chest: [
+          {zh:'哇，吓我一跳！下次先叫我一声嘛。',ja:'わっ、びっくりした！先に声をかけてよね。',en:'Whoa, you startled me! Give me a heads-up next time.',pose:'surprise'},
+          {zh:'唔，那里不能乱戳哦。说好啦？',ja:'もう、そこはつついちゃだめだよ。約束ね？',en:'Hey, no poking there, okay? Promise?',pose:'shy'},
+          {zh:'真是的，再捣乱我可要生气了哦！',ja:'もう、いたずらばっかりしてると怒るよ！',en:'Hey, keep that up and I might just get mad!',pose:'anger'},
+        ],
+        navel: [
+          {zh:'啊哈哈，好痒！我最怕挠肚子了！',ja:'あはは、くすぐったい！お腹は弱いんだってば！',en:'Ahaha, that tickles! My tummy is so ticklish!',pose:'joy'},
+          {zh:'咦？手怎么这么凉，吓了我一跳！',ja:'ひゃっ、手が冷たいよ！びっくりしたあ！',en:'Eek, your hands are cold! You surprised me!',pose:'surprise'},
+          {zh:'等一下，让我喘口气，笑得唱不了歌啦！',ja:'ちょっと待って、笑いすぎて歌えないよ！',en:'Wait, let me catch my breath! I’m laughing too hard to sing!',pose:'joy'},
         ],
         arms: [
           {zh:'来，跟我一起打拍子！',ja:'さあ、一緒にリズムをとろう！',en:'Come on, clap along with me!',pose:'joy'},
           {zh:'手臂伸直，向上——呼，舒服多了！',ja:'腕をまっすぐ上に伸ばして、ふう、すっきりした！',en:'Arms straight up and stretch… Ah, much better!',pose:'smile'},
-        ],
-        hands: [
           {zh:'来击掌吧！一、二！',ja:'ハイタッチしよう！せーの！',en:'High five! Ready, go!',pose:'joy'},
           {zh:'那就说好啦，拉钩哦！',ja:'じゃあ約束だよ。指切りしよう！',en:'Then it’s a promise. Pinky swear!',pose:'smile'},
           {zh:'紧张吗？握一下手，一起深呼吸吧。',ja:'緊張してる？手をつないで、一緒に深呼吸しよう。',en:'Nervous? Take my hand and let’s breathe together.',pose:'smile'},
@@ -396,8 +396,9 @@
           {zh:'啊，等一下！我又把水瓶当成话筒了。',ja:'あっ、待って！また水のボトルをマイクと間違えちゃった。',en:'Oh, wait! I mistook my water bottle for the mic again.',pose:'surprise'},
           {zh:'刚好休息一下。你也来坐坐吧！',ja:'ちょうど休憩中だよ。こっちに座って！',en:'I’m on a little break. Come sit with me!',pose:'smile'},
         ],
-        skirt: [
-          {zh:'转圈的时候裙摆会散开，像花一样哦！',ja:'くるっと回ると、スカートがお花みたいに広がるよ！',en:'When I spin, the skirt opens up like a flower!',pose:'joy'},
+        lower: [
+          {zh:'哎呀，别拉裙摆啦！要好好站稳才行。',ja:'こら、スカートを引っ張らないで！転んじゃうよ。',en:'Hey, don’t tug on my skirt! I might trip.',pose:'anger'},
+          {zh:'等一下，别往下面戳啦！',ja:'ちょっと、下のほうはつついちゃだめだよ！',en:'Hold on, no poking down there!',pose:'shy'},
           {zh:'慢一点啦，小心踩到裙摆哦！',ja:'ゆっくりね。裾を踏まないように気をつけて！',en:'Easy there! Watch out for the hem!',pose:'surprise'},
         ],
       },

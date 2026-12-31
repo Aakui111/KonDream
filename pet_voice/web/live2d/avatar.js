@@ -124,8 +124,9 @@
   function soraAnchor(mesh, fallbackY) {
     const rig = model.internalModel;
     const index = rig.getDrawableIndex(`ArtMesh${mesh}`);
-    if (!(index >= 0)) return [0, fallbackY];
+    if (!(index >= 0)) return fallbackY == null ? null : [0, fallbackY];
     const vertices = rig.getDrawableVertices(index);
+    if (!vertices?.length) return fallbackY == null ? null : [0, fallbackY];
     let left = Infinity, right = -Infinity, top = Infinity, bottom = -Infinity;
     for (let i = 0; i < vertices.length; i += 2) {
       left = Math.min(left, vertices[i]);
@@ -148,20 +149,21 @@
       } else if (outfitId === '003') {
         if (Math.abs(x) > 0.031 && y > -0.12 && y < -0.048) return 'hairpin';
       } else if (x > 0.028 && y < -0.039) return 'hairpin';
-      if (Math.abs(x) < 0.031 && Math.abs(y) < 0.013) return 'mouth';
-      if (Math.abs(x) >= 0.031 && Math.abs(x) < 0.088 && y > -0.018 && y < 0.016) return 'cheek';
+      if (Math.abs(x) <= 0.036 && Math.abs(y) < 0.015) return 'mouth';
       return 'head';
     }
     const [center, torsoY] = soraAnchor(99, 0.288);
     const dx = Math.abs(nx - center), y = my - torsoY + 0.288;
     if (my >= 0.40 && my < 0.54) {
       const rightHand = { '002': 74, '003': 236 }[outfitId] || 114;
-      const [hx, hy] = soraAnchor(nx < center ? 108 : rightHand, 0.465);
-      if (Math.abs(nx - hx) < 0.04 && Math.abs(my - hy - 0.009) < 0.035) return 'hands';
+      const hand = soraAnchor(nx < center ? 108 : rightHand);
+      if (hand && Math.abs(nx - hand[0]) < 0.04 && Math.abs(my - hand[1] - 0.009) < 0.035) return 'arms';
     }
-    if (y >= 0.405) return 'skirt';
-    if (dx > 0.084 + Math.max(0, y - 0.32) * 0.31) return 'arms';
-    if (y < 0.307 && Math.abs(nx - center - (outfitId === '002' ? 0.044 : 0)) < 0.05) return 'ribbon';
+    // Same body zones as Fubuki and Mio, relative to Sora's moving waistline.
+    if (y >= 0.245 && y < 0.34 && dx <= 0.085) return 'chest';
+    if (y >= 0.34 && y < 0.395 && dx <= 0.06) return 'navel';
+    if (y >= 0.395) return 'lower';
+    if (y >= 0.245 && dx > 0.085 + Math.max(0, y - 0.32) * 0.31) return 'arms';
     return 'body';
   }
 
