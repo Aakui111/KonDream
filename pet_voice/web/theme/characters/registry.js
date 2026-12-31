@@ -321,6 +321,7 @@
       roomBg: '/theme/characters/sora/sora_room.jpg',
       inputPlaceholder: '想和时乃空说点什么？',
       stageLoading: '正在加载时乃空…',
+      defaultBgmName: '时乃空专属主题',
       defaultBgmTrack: 'builtin_harmony_garden_noon',
       memTagLabel: '空的记忆',
       importTabUser: '让空了解我',

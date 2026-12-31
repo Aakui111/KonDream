@@ -362,6 +362,7 @@ window.KonDreamMessages = {
   "晃动大神澪挂饰": ["Shake Mio’s charm", "ミオのチャームを揺らす"],
   "想和大神澪说点什么？": ["What would you like to tell Mio?", "ミオに話しかけてみよう"],
   "正在加载大神澪…": ["Loading Mio…", "ミオを読み込み中…"],
+  "时乃空专属主题": ["Sora’s theme", "そらのテーマ"],
   "大神澪专属主题": ["Mio’s theme", "ミオのテーマ"],
   "澪的记忆": ["Mio’s memories", "ミオの記憶"],
   "让澪了解我": ["About me", "私について"],

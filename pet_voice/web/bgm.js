@@ -187,18 +187,19 @@
   window.addEventListener('resize', clearMiniWidth);
 
   // Keep the original playlist ID so existing order and hidden tracks survive.
-  let mioThemeUrl = null;
+  let themeUrls = {};
   function resolveTrack(track) {
     const theme = window.KonDreamTheme?.get?.();
     // Swap built-in slots without changing the saved playlist or duplicating a song.
-    const shared = theme?.defaultBgmTrack;
+    const url = themeUrls[theme?.id];
+    if (url && track?.id === 'builtin_fubuki_theme') {
+      return {...track, name: theme.defaultBgmName, url};
+    }
+    const shared = !url && theme?.defaultBgmTrack;
     if (shared && (track?.id === 'builtin_fubuki_theme' || track?.id === shared)) {
       const id = track.id === shared ? 'builtin_fubuki_theme' : shared;
       const song = FALLBACK_TRACKS.find(item => item.id === id);
       if (song && tracks.some(item => item.id === id)) return {...track, name: song.name, url: song.url};
-    }
-    if (track?.id === 'builtin_fubuki_theme' && theme?.id === 'mio' && mioThemeUrl) {
-      return {...track, name: theme.defaultBgmName, url: mioThemeUrl};
     }
     return track;
   }
@@ -676,7 +677,7 @@
       const res = await fetch('/bgm/list');
       if (res.ok) {
         const data = await res.json();
-        mioThemeUrl = data.mio_theme_url || null;
+        themeUrls = {mio: data.mio_theme_url, sora: data.sora_theme_url};
         if (Array.isArray(data.items)) {
           tracks = data.items;
         }
