@@ -21,10 +21,18 @@ from urllib.parse import urlsplit
 from .characters import CHARACTERS, get_character
 from .compact_model import cleanup_compact_safetensors, expand_compact_safetensors
 from .engine_types import Clip, DEFAULT_STEPS, ROOT, Interrupted, STEPS, canonical_pcm16_wav
+from .runtime_paths import (
+    RuntimeSession,
+    build_child_environment,
+    configured_decoder_math,
+    create_runtime_session,
+    runtime_revision,
+    select_runtime_binary,
+)
 
 LOG = logging.getLogger(__name__)
 RUNTIME = ROOT / "pet_voice" / "rust_runtime"
-BINARY = RUNTIME / "bin" / "irodori.exe"
+BINARY = select_runtime_binary()
 REFERENCE = CHARACTERS["fubuki"].voice_reference
 MIO_REFERENCE = CHARACTERS["mio"].voice_reference
 VOICE_PROFILES = {
@@ -36,8 +44,7 @@ VOICE_PROFILES = {
     }
     for char_id, spec in CHARACTERS.items()
 }
-RUST_BUILD = "irodori-0.2.0-both-win64-exe-sha256-69055d83f720"
-DECODER_MATH = os.environ.get("IRODORI_DECODER_MATH", "fp16_acc32").strip() or "fp16_acc32"
+DECODER_MATH = configured_decoder_math()
 STARTUP_TIMEOUT = 180
 PORT_PROBE_INITIAL_DELAY_S = 0.18
 PORT_PROBE_INTERVAL_S = 0.04
@@ -53,6 +60,59 @@ _PREFETCH_INFLIGHT: set[str] = set()
 _PREFETCH_LAST: dict[str, float] = {}
 _PROCESS_JOB_LOCK = threading.Lock()
 _PROCESS_JOB_HANDLE = None
+
+
+class RuntimeBinaryMissingError(FileNotFoundError):
+    """The selected platform runtime executable does not exist."""
+
+
+class RuntimeDynamicLibraryError(RuntimeError):
+    """The runtime exited because a required shared library could not load."""
+
+
+class RuntimeCudaInitializationError(RuntimeError):
+    """The runtime exited while initializing the requested CUDA backend."""
+
+
+class RuntimeAPIIncompatibleError(RuntimeError):
+    """The local process does not expose the expected Irodori HTTP contract."""
+
+
+class RuntimeStartupError(RuntimeError):
+    """The runtime process exited before reporting a diagnosable ready state."""
+
+
+def _startup_failure_message(
+    log_text: str, log_path: Path, returncode: int | None
+) -> tuple[type[RuntimeError], str]:
+    lower = log_text.lower()
+    suffix = f"exit={returncode}; log={log_path}"
+    if any(token in lower for token in (
+        "cannot open shared object file",
+        "error while loading shared libraries",
+        "unable to dynamically load",
+        "could not load shared library",
+        "libcublas.so",
+        "libcublaslt.so",
+        "libnvrtc.so",
+        "libvulkan.so",
+    )):
+        return (
+            RuntimeDynamicLibraryError,
+            f"Irodori runtime could not load a required dynamic library ({suffix})",
+        )
+    if any(token in lower for token in (
+        "cuda driver unavailable",
+        "cuda_error",
+        "cuda unavailable",
+        "no cuda-capable device",
+        "no cuda device",
+        "failed to initialize cuda",
+        "cuda initialization failed",
+    )):
+        return RuntimeCudaInitializationError, f"Irodori CUDA initialization failed ({suffix})"
+    detail = "\n".join(log_text.splitlines()[-24:]) or "(runtime log is empty)"
+    return RuntimeStartupError, f"Irodori exited during startup ({suffix})\n{detail}"
 
 
 def _ensure_process_job_handle():
@@ -223,11 +283,19 @@ class Voice:
         if character not in VOICE_PROFILES:
             raise ValueError(f"Unsupported voice character: {character!r}")
         profile = VOICE_PROFILES[character]
+        override = os.environ.get("KONDREAM_IRODORI_BIN", "").strip()
+        self._binary = select_runtime_binary() if override else BINARY
+        if not self._binary.is_file():
+            raise RuntimeBinaryMissingError(
+                f"Rust voice runtime executable is missing: {self._binary}"
+            )
         expand_compact_safetensors(profile["model"])
-        for path in (BINARY, profile["config"], profile["reference"], profile["model"],
+        for path in (profile["config"], profile["reference"], profile["model"],
                      ROOT / "models/DACVAE/weights.pth"):
             if not path.is_file():
                 raise FileNotFoundError(f"Rust voice runtime asset is missing: {path}")
+        self._decoder_math = DECODER_MATH
+        self._session: RuntimeSession | None = None
         self.character = character
         self._config = profile["config"]
         self._model = profile["model"]
@@ -242,10 +310,16 @@ class Voice:
         self._log = None
         self.info = {
             "engine": "Rust RSVK",
-            "engine_revision": RUST_BUILD,
-            "backend": "cuda",
-            "precision": "bf16",
-            "codec_math": DECODER_MATH,
+            "engine_revision": runtime_revision(
+                self._binary, backend="cuda-requested", dtype="bf16-requested",
+                codec_math=self._decoder_math,
+            ),
+            "backend": "unreported",
+            "backend_requested": "cuda",
+            "precision": "unreported",
+            "dtype_requested": "bf16",
+            "codec_math": "unreported",
+            "decoder_math_requested": self._decoder_math,
             "character": character,
             "adapter": profile["adapter"],
             "reference": str(self._reference.relative_to(ROOT)),
@@ -271,7 +345,8 @@ class Voice:
             return response.read(), dict(response.headers)
 
     def _log_tail(self) -> str:
-        path = ROOT / "outputs" / "rust_tts_server.log"
+        session = getattr(self, "_session", None)
+        path = session.log if session is not None else ROOT / ".cache" / "irodori" / "startup.log"
         try:
             return "\n".join(path.read_text(encoding="utf-8", errors="replace").splitlines()[-24:])
         except OSError:
@@ -279,24 +354,31 @@ class Voice:
 
     def _ensure_started(self):
         if self._process and self._process.poll() is None:
+            if getattr(self, "info", {}).get("status") == "stopping":
+                raise RuntimeStartupError(
+                    f"Previous Irodori child pid={self._process.pid} is still running after "
+                    "stop timeout; refusing to reuse it"
+                )
             return
         self._process = None
-        if not BINARY.is_file():
-            raise FileNotFoundError(f"Rust engine executable is missing: {BINARY}")
+        binary = getattr(self, "_binary", BINARY)
+        if not binary.is_file():
+            raise RuntimeBinaryMissingError(f"Rust engine executable is missing: {binary}")
         port = self._free_port()
         self._port = port
         self._base = f"http://127.0.0.1:{port}"
-        log_path = ROOT / "outputs" / "rust_tts_server.log"
-        log_path.parent.mkdir(parents=True, exist_ok=True)
+        self._session = create_runtime_session(root=ROOT)
+        log_path = self._session.log
         self._log = log_path.open("ab", buffering=0)
-        env = os.environ.copy()
-        env["PATH"] = str(BINARY.parent) + os.pathsep + env.get("PATH", "")
-        env["HF_HUB_OFFLINE"] = "1"
-        env["TRANSFORMERS_OFFLINE"] = "1"
-        flags = getattr(subprocess, "CREATE_NO_WINDOW", 0)
+        env = build_child_environment(
+            binary, decoder_math=getattr(self, "_decoder_math", DECODER_MATH),
+            session=self._session,
+        )
+        flags = getattr(subprocess, "CREATE_NO_WINDOW", 0) if os.name == "nt" else 0
         args = [
-            str(BINARY), "--config", str(self._config),
-            "--backend", "cuda", "--dtype", "bf16", "--decoder-math", DECODER_MATH,
+            str(binary), "--config", str(self._config),
+            "--backend", "cuda", "--dtype", "bf16", "--decoder-math",
+            getattr(self, "_decoder_math", DECODER_MATH),
             "serve", "--bind", f"127.0.0.1:{port}",
         ]
         try:
@@ -306,10 +388,22 @@ class Voice:
                 creationflags=flags, close_fds=True,
             )
             _assign_to_kill_on_close_job(self._process)
-        except OSError:
-            self._log.close()
-            self._log = None
-            raise
+        except OSError as exc:
+            self._close_log()
+            self._base = None
+            self._port = None
+            if not binary.is_file():
+                raise RuntimeBinaryMissingError(
+                    f"Rust engine executable disappeared before launch: {binary}"
+                ) from exc
+            if isinstance(exc, FileNotFoundError):
+                raise RuntimeDynamicLibraryError(
+                    f"Irodori executable exists but its Linux loader or a shared library is missing: "
+                    f"binary={binary}; error={exc}"
+                ) from exc
+            raise RuntimeStartupError(
+                f"Could not launch Irodori runtime: binary={binary}; error={exc}"
+            ) from exc
 
         deadline = time.monotonic() + STARTUP_TIMEOUT
         last_error = None
@@ -318,11 +412,11 @@ class Voice:
         while time.monotonic() < deadline:
             if self._process.poll() is not None:
                 code = self._process.returncode
+                log_tail = self._log_tail()
                 self._process = None
                 self._close_log()
-                raise RuntimeError(
-                    f"Rust TTS exited during model load (exit={code}). Log: {log_path}\n{self._log_tail()}"
-                )
+                error_type, message = _startup_failure_message(log_tail, log_path, code)
+                raise error_type(message)
             if _is_port_listening(port, timeout=PORT_PROBE_TIMEOUT_S):
                 break
             time.sleep(PORT_PROBE_INTERVAL_S)
@@ -330,32 +424,90 @@ class Voice:
         while time.monotonic() < deadline:
             if self._process.poll() is not None:
                 code = self._process.returncode
+                log_tail = self._log_tail()
                 self._process = None
                 self._close_log()
-                raise RuntimeError(
-                    f"Rust TTS exited during model load (exit={code}). Log: {log_path}\n{self._log_tail()}"
-                )
+                error_type, message = _startup_failure_message(log_tail, log_path, code)
+                raise error_type(message)
             try:
                 raw, _ = self._urlopen("/healthz", timeout=2)
-                status = json.loads(raw)
-                if status.get("status") == "ok" and status.get("backend") == "cuda":
-                    self.info.update({
-                        "status": "ready",
-                        "device": status.get("device"),
-                        "setup_ms": status.get("setup_ms"),
-                        "sample_rate": status.get("sample_rate", 48000),
-                        "rust_server_pid": self._process.pid,
-                        "rust_server_port": self._port,
-                        "runtime_log": str(log_path.relative_to(ROOT)),
-                    })
-                    return
+                try:
+                    status = json.loads(raw)
+                except (TypeError, UnicodeDecodeError, json.JSONDecodeError) as exc:
+                    raise RuntimeAPIIncompatibleError(
+                        f"Irodori /healthz returned invalid JSON; log={log_path}"
+                    ) from exc
+                if not isinstance(status, dict):
+                    raise RuntimeAPIIncompatibleError(
+                        f"Irodori /healthz response must be a JSON object; log={log_path}"
+                    )
+                actual_backend = status.get("backend")
+                actual_dtype = status.get("dtype")
+                actual_codec_math = status.get("codec_math")
+                if status.get("status") != "ok" or actual_backend != "cuda":
+                    raise RuntimeAPIIncompatibleError(
+                        "Irodori /healthz contract mismatch: expected status=ok and backend=cuda, "
+                        f"got status={status.get('status')!r}, backend={actual_backend!r}; log={log_path}"
+                    )
+                if (
+                    not isinstance(actual_dtype, str)
+                    or not actual_dtype
+                    or not isinstance(actual_codec_math, str)
+                    or not actual_codec_math
+                ):
+                    raise RuntimeAPIIncompatibleError(
+                        "Irodori /healthz is missing actual dtype or codec_math; "
+                        f"log={log_path}"
+                    )
+                if status.get("sample_rate") != 48000:
+                    raise RuntimeAPIIncompatibleError(
+                        f"Irodori /healthz sample_rate must be 48000, got {status.get('sample_rate')!r}; "
+                        f"log={log_path}"
+                    )
+                self.info.update({
+                    "status": "ready",
+                    "backend": actual_backend,
+                    "precision": actual_dtype,
+                    "codec_math": actual_codec_math,
+                    "device": status.get("device"),
+                    "setup_ms": status.get("setup_ms"),
+                    "sample_rate": status["sample_rate"],
+                    "rust_server_pid": self._process.pid,
+                    "rust_server_port": self._port,
+                    "runtime_log": str(log_path.relative_to(ROOT)),
+                })
+                self.info["engine_revision"] = runtime_revision(
+                    binary, backend=actual_backend, dtype=actual_dtype,
+                    codec_math=actual_codec_math,
+                )
+                return
+            except RuntimeAPIIncompatibleError:
+                self._stop_process(force=True)
+                raise
+            except urllib.error.HTTPError as exc:
+                if exc.code in (404, 405):
+                    self._stop_process(force=True)
+                    raise RuntimeAPIIncompatibleError(
+                        f"Irodori runtime does not implement GET /healthz (HTTP {exc.code}); "
+                        f"log={log_path}"
+                    ) from exc
+                last_error = exc
             except Exception as exc:  # startup remains bounded and reports the process log
                 last_error = exc
             time.sleep(0.08)
+        log_tail = self._log_tail()
+        error_type, failure = _startup_failure_message(
+            log_tail, log_path, self._process.returncode if self._process else None
+        )
         self._stop_process(force=True)
+        if error_type is not RuntimeStartupError:
+            raise error_type(
+                f"{failure}; startup timeout={STARTUP_TIMEOUT}s; "
+                f"last error={last_error!r}\n{log_tail}"
+            )
         raise TimeoutError(
             f"Rust TTS did not become ready within {STARTUP_TIMEOUT}s; "
-            f"last error={last_error!r}\n{self._log_tail()}"
+            f"last error={last_error!r}\n{log_tail}"
         )
 
     def _close_log(self):
@@ -363,7 +515,7 @@ class Voice:
             self._log.close()
             self._log = None
 
-    def _stop_process(self, *, force=False):
+    def _stop_process(self, *, force=False) -> bool:
         process = self._process
         if process and process.poll() is None:
             if not force:
@@ -376,16 +528,25 @@ class Voice:
                 except subprocess.TimeoutExpired:
                     force = True
             if force and process.poll() is None:
-                process.kill()
+                try:
+                    process.kill()
+                except OSError:
+                    # The child may have exited between poll() and kill().
+                    pass
                 try:
                     process.wait(timeout=3)
-                except subprocess.TimeoutExpired:
+                except (subprocess.TimeoutExpired, OSError):
                     pass
+        if process and process.poll() is None:
+            LOG.error("Irodori child pid=%s is still running after stop timeout", process.pid)
+            self.info["status"] = "stopping"
+            return False
         self._process = None
         self._base = None
         self._port = None
         self.info["status"] = "stopped"
         self._close_log()
+        return True
 
     def warmup(self, steps=DEFAULT_STEPS):
         start = time.perf_counter()
@@ -453,6 +614,11 @@ class Voice:
         if not ok:
             if isinstance(value, urllib.error.HTTPError):
                 detail = value.read(2048).decode("utf-8", errors="replace")
+                if value.code in (404, 405):
+                    raise RuntimeAPIIncompatibleError(
+                        "Irodori runtime does not implement POST /v1/irodori/synthesize "
+                        f"(HTTP {value.code}): {detail}"
+                    ) from value
                 raise RuntimeError(f"Rust TTS HTTP {value.code}: {detail}") from value
             raise RuntimeError(f"Rust TTS request failed: {value}") from value
         wav_bytes, headers = value
@@ -498,6 +664,7 @@ class Voice:
             return {}
 
     def close(self):
-        self._stop_process()
-        cleanup_compact_safetensors(self._model, session_exit=False)
+        stopped = self._stop_process()
+        if stopped is not False:
+            cleanup_compact_safetensors(self._model, session_exit=False)
 
