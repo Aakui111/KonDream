@@ -8,7 +8,7 @@
 
 从吹雪切换到澪，桌面上的角色、声音和界面配色也会一起变换。两位角色会分别记住你选的服装，下次见面时依然穿着那一套。
 
-**源码版本 `v1.1.2`**　·　[下载便携版](https://github.com/xeefish/KonDream/releases)　·　[反馈问题](https://github.com/xeefish/KonDream/issues)　·　[作者 B 站](https://b23.tv/o4zgRpy)　·　QQ 交流群 `1140969441`
+**源码版本 `v1.1.3`**　·　[下载便携版](https://github.com/xeefish/KonDream/releases)　·　[反馈问题](https://github.com/xeefish/KonDream/issues)　·　[作者 B 站](https://b23.tv/o4zgRpy)　·　QQ 交流群 `1140969441`
 
 > **对话与配音**　DeepSeek 或 Gemini 联网生成回复，需自备 API Key。Irodori-TTS 在本地合成语音，支持 NVIDIA 显卡或 CPU 推理。
 
@@ -18,9 +18,9 @@
 
 在 **设置 → 界面语言** 中选择简体中文、English 或日本語。选择后即时预览，点击 **保存** 后语音台同步切换，重启后保留。关闭设置或按 Esc 可取消修改。
 
-v1.1.2 便携版已支持三语界面。保存后，新云端回复和互动气泡会使用所选语言，配音仍为日语。日语界面优先显示已有的日语配音文本，原始记录不变。
+保存后，新云端回复和互动气泡会使用所选语言，配音仍为日语。日语界面优先显示已有的日语配音文本，原始记录不变。
 
-使用 v1.1.1 时，在「设置」中检查更新并选择「立即更新」。安装完成后关闭旧版，从新目录启动 `KonDream.exe`。
+**升级至 [v1.1.3](https://github.com/xeefish/KonDream/releases/tag/v1.1.3)**　v1.1.2 用户可在「设置」中检查更新。若下载超时，退出程序，备份原目录，将独立修复包解压到含 `KonDream.exe` 的目录，保留 `app/pet_voice/updater.py` 的相对路径，然后重启并检查更新。独立包只修复下载器，不改版本号。v1.1.1 用户请先手动应用 [v1.1.2 补丁](https://github.com/xeefish/KonDream/releases/tag/v1.1.2)。
 
 ## 实机预览
 
@@ -47,13 +47,13 @@ v1.1.2 便携版已支持三语界面。保存后，新云端回复和互动气�
 
 ## 第一次使用
 
-1. 从 [Releases](https://github.com/xeefish/KonDream/releases) 下载完整便携包。若文件名以 `.zip.001`、`.zip.002` 结尾，把所有分卷放在同一目录，用 7-Zip 打开第一卷解压。增量补丁只能用于发布页指定的旧版本。
+1. 从 [v1.1.1](https://github.com/xeefish/KonDream/releases/tag/v1.1.1) 下载两个完整包分卷，放在同一目录，用 7-Zip 打开第一卷解压。随后依次应用 v1.1.2 和 v1.1.3 补丁。
 2. 在可写目录中保留 `KonDream.exe`、`app` 和 `runtime` 的相对位置，双击 `KonDream.exe`。
 3. 打开 **设置**，选择对话服务，填写密钥并保存。没有 NVIDIA 显卡时可选择 CPU 引擎。
 
-## v1.1.2 能做什么
+## v1.1.3 能做什么
 
-**本次更新**　新增中英日界面、按界面语言生成的聊天回复和互动台词。改进设置保存失败提示、历史对话的语言处理及日语配音检查。
+**本次更新**　更新器按 8 MiB 分段下载，读取超时或连接中断后最多自动重试 3 次。同一次安装中，服务器支持分段请求时会从断点继续。安装前仍会核对 SHA-256。
 
 | 想做什么 | 从哪里开始 |
 | --- | --- |
