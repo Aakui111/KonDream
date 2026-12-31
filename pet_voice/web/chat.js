@@ -7,7 +7,7 @@ const activeImportCopy=target=>{
   const map=theme?.importCopy||{};
   return map[target]||map.character||map.fubuki||map.user||{};
 };
-let transcript=[], conversationId=newConversationId(), configured=false, providerConfig={deepseek:false,gemini:false}, providerEnv={deepseek:false,gemini:false}, providerSaved={deepseek:false,gemini:false}, busy=false, modelWarming=false, playback=null;
+let transcript=[], conversationId=newConversationId(), configured=false, providerConfig={deepseek:false,gemini:false}, providerEnv={deepseek:false,gemini:false}, providerSaved={deepseek:false,gemini:false}, providerSavedState={deepseek:'unknown',gemini:'unknown'}, providerStorage={available:false,backend:null,message:""}, providerMigration={required:false,message:""}, sessionKeys={deepseek:"",gemini:""}, busy=false, modelWarming=false, playback=null;
 function newConversationId(){
   const prefix=window.KonDreamTheme?.convPrefix?.(activeCharId())||'c_';
   return prefix+Date.now().toString(36)+'_'+Math.random().toString(36).slice(2,8);
@@ -367,7 +367,7 @@ function reviewDraft(text){
 async function buildImportedMemory(){
   if(operation||!batches.length)return;
   const copy=activeImportCopy(importTarget);
-  const provider=currentProvider(),key=activeKeyInput().value.trim(),model=el('choice').value;
+  const provider=currentProvider(),key=activeKeyValue(),model=el('choice').value;
   if(!providerConfig[provider]&&!key){setImportStatus('请先在设置中配置当前模型的 API Key。','error');return}
   const header=provider==='gemini'?'X-Gemini-Key':'X-DeepSeek-Key';
   const controller=new AbortController();lockImport(controller);
@@ -405,6 +405,7 @@ el('importSave').onclick=async()=>{
 };
 function currentProvider(){return el('choice').value.startsWith('gemini-')?'gemini':'deepseek'}
 function activeKeyInput(){return el('key')}
+function activeKeyValue(){return activeKeyInput().value.trim()||sessionKeys[currentProvider()]||''}
 // Clean up any legacy plaintext keys from browser localStorage.
 try{localStorage.removeItem('pet_deepseek_key');localStorage.removeItem('pet_gemini_key')}catch{}
 async function persistKey(p,remember){
@@ -412,17 +413,81 @@ async function persistKey(p,remember){
   const val=input.value.trim();
   if(remember){
     if(!val)return;
-    const res=await post('/chat/key',{provider:p,key:val},{},AbortSignal.timeout(10000));
-    if(res.saved){
-      providerSaved[p]=true;
+    if(!providerStorage.available){
+      sessionKeys[p]=val;
+      providerSavedState[p]='unknown';
       providerConfig[p]=true;
       input.value='';
+      syncProviderUI();
+      return;
     }
+    let response;
+    try{
+      response=await fetch('/chat/key',{method:'POST',signal:AbortSignal.timeout(10000),
+        headers:{'Content-Type':'application/json'},body:JSON.stringify({provider:p,key:val})});
+    }catch(err){
+      providerSavedState[p]='unknown';
+      syncProviderUI();
+      throw err;
+    }
+    const result=await response.json().catch(()=>({}));
+    if(!response.ok){
+      if(response.status===503){
+        providerStorage={available:false,backend:null,message:result.detail||'系统安全密钥库不可用；密钥不会写入明文文件。'};
+        sessionKeys[p]=val;
+        providerSavedState[p]='unknown';
+        providerConfig[p]=true;
+        input.value='';
+        syncProviderUI();
+        return;
+      }
+      providerSavedState[p]='unknown';
+      syncProviderUI();
+      throw Error(typeof result.detail==='string'?result.detail:'无法安全保存密钥。');
+    }
+    if(result.saved!==true){
+      providerSavedState[p]='unknown';
+      syncProviderUI();
+      throw Error('无法确认密钥已安全保存。');
+    }
+    providerSaved[p]=true;
+    providerSavedState[p]='present';
+    sessionKeys[p]='';
+    providerConfig[p]=true;
+    input.value='';
+    syncProviderUI();
   }else{
-    await fetch('/chat/key/'+p,{method:'DELETE'});
+    let response;
+    try{
+      response=await fetch('/chat/key/'+p,{method:'DELETE',signal:AbortSignal.timeout(10000)});
+    }catch(err){
+      providerSavedState[p]='unknown';
+      providerConfig[p]=Boolean(providerEnv[p]);
+      syncProviderUI();
+      throw err;
+    }
+    const result=await response.json().catch(()=>({}));
+    if(!response.ok||result.saved!==false||result.confirmed!==true){
+      providerSavedState[p]='unknown';
+      if(response.status===503)
+        providerStorage={available:false,backend:null,message:result.detail||'系统安全密钥库不可用；无法确认已清除保存的密钥。'};
+      providerConfig[p]=Boolean(providerEnv[p]);
+      syncProviderUI();
+      throw Error(typeof result.detail==='string'?result.detail:'无法确认密钥已清除。');
+    }
     providerSaved[p]=false;
+    providerSavedState[p]='absent';
     providerConfig[p]=Boolean(providerEnv[p]);
+    syncProviderUI();
   }
+}
+function syncKeyStorageStatus(){
+  const status=el('keyStorageStatus'), fallback=el('keyStorageFallback');
+  if(status){
+    if(providerMigration.required)status.textContent=providerMigration.message||'检测到 Windows DPAPI 密钥文件；原文件已保留，请重新输入密钥或配置环境变量。';
+    else status.textContent=providerStorage.available?'系统安全密钥库可用；保存的密钥由系统保护。':(providerStorage.message||'系统安全密钥库不可用。');
+  }
+  if(fallback)fallback.hidden=Boolean(providerStorage.available);
 }
 function syncProviderUI(){
   const provider=currentProvider(), gemini=provider==='gemini';
@@ -432,11 +497,16 @@ function syncProviderUI(){
   link.textContent=gemini?'前往 Google AI Studio 获取密钥 ↗':'前往 DeepSeek 获取密钥 ↗';
   const hasEnv=Boolean(providerEnv[provider]);
   const saved=Boolean(providerSaved[provider]);
+  const savedState=providerSavedState[provider];
+  const inSession=Boolean(sessionKeys[provider]);
   const badge=el('keyBadge');
-  badge.textContent=hasEnv?'环境变量':saved?'已加密保存':'未配置';
-  badge.classList.toggle('ok',hasEnv||saved);
-  el('key').placeholder=(hasEnv||saved)?'留空即用，粘贴新密钥可覆盖':'粘贴密钥，点完成自动加密保存';
-  configured=Boolean(providerConfig[provider]);
+  badge.textContent=inSession?'本次会话':hasEnv?'环境变量':savedState==='unknown'?'密钥状态未知':saved?'已安全保存':'未配置';
+  badge.classList.toggle('ok',hasEnv||saved||inSession);
+  el('key').placeholder=providerStorage.available
+    ?(hasEnv||saved?'留空即用，粘贴新密钥可安全保存':'粘贴密钥，保存后由系统安全密钥库保护')
+    :'密钥仅在当前页面会话内存中使用';
+  syncKeyStorageStatus();
+  configured=Boolean(providerConfig[provider]||inSession);
 }
 function syncSendState(){
   const btn=el('send');
@@ -738,7 +808,15 @@ async function post(url,data,headers={},signal){
      result.detail.some(error=>error.loc?.[1]==='language')){
     throw Error('当前本机服务不支持此操作。请重启桌宠服务，保留本页后重试。');
   }
-  if(!res.ok) throw Error(typeof result.detail==='string'?result.detail:'请求失败，请检查设置或缩短消息。');
+  if(!res.ok){
+    const detail=result.detail;
+    const error=new Error(result.message||
+      (typeof detail==='string'?detail:'请求失败，请检查设置或缩短消息。'));
+    error.reason=result.reason||(detail&&typeof detail==='object'?detail.reason:undefined);
+    error.manual_command=result.manual_command||
+      (detail&&typeof detail==='object'?detail.manual_command:undefined);
+    throw error;
+  }
   return result;
 }
 function clearBubbleState(p){
@@ -970,7 +1048,7 @@ function reset(isNewChat=false){
   else runNewChat();
 }
 async function send(){
-  const input=el('message'),text=input.value.trim(),provider=currentProvider(),key=activeKeyInput().value.trim();
+  const input=el('message'),text=input.value.trim(),provider=currentProvider(),key=activeKeyValue();
   if(!text||busy||modelWarming)return;
   if(!providerConfig[provider]&&!key){syncProviderUI();syncDisplaySettingsUI();captureSettingsSnapshot();dialog.showModal();return}
   if(key&&!/^[!-~]+$/.test(key)){notice('密钥格式不正确。',true);return}
@@ -1141,9 +1219,10 @@ el('release').onclick=async()=>{
   finally{el('release').disabled=false}
 };
 el('forget').onclick=async()=>{
-  const provider=currentProvider(), input=el('key');
+  const provider=currentProvider(), input=el('key'), error=el('settingsError');
   input.value='';
-  try{await persistKey(provider,false);}catch{}
+  sessionKeys[provider]='';
+  try{await persistKey(provider,false);error.hidden=true;}catch(err){error.textContent=err.message;error.hidden=false;}
   syncProviderUI();
   input.focus();
 };
@@ -1473,11 +1552,38 @@ el('openTui')?.addEventListener('click',async()=>{
   btn.disabled=true;
   if(st){st.textContent='正在打开…';st.classList.remove('is-err');}
   try{
-    await post('/v1/open-tui',{});
-    if(st){st.textContent='已打开监控 TUI';st.classList.remove('is-err');}
+    const result=await post('/v1/open-tui',{});
+    if(st){
+      st.replaceChildren(document.createTextNode(result.mode==='launch-requested'
+        ?'已发起监控 TUI 启动；终端打开状态尚未确认。'
+        :'已打开监控 TUI'));
+      st.classList.remove('is-err');
+      if(result.mode==='launch-requested'&&result.manual_command){
+        const label=document.createElement('span');
+        label.textContent=' 手动命令：';
+        const command=document.createElement('code');
+        command.textContent=result.manual_command;
+        st.append(document.createElement('br'),label,command);
+      }
+    }
   }catch(err){
-    if(st){st.textContent='打开失败：'+err.message;st.classList.add('is-err');}
-    notice('打开 TUI 失败：'+err.message,true);
+    const reasonMessages={
+      no_graphical_session:'未检测到可用的图形显示会话。',
+      no_terminal:'已检测到图形会话，但未找到可用的终端模拟器。'
+    };
+    const message=reasonMessages[err.reason]||('打开失败：'+err.message);
+    if(st){
+      st.replaceChildren(document.createTextNode(message));
+      if(err.manual_command){
+        const label=document.createElement('span');
+        label.textContent=' 手动命令：';
+        const command=document.createElement('code');
+        command.textContent=err.manual_command;
+        st.append(document.createElement('br'),label,command);
+      }
+      st.classList.add('is-err');
+    }
+    notice(message,true);
   }finally{
     setTimeout(()=>{btn.disabled=false;},1200);
   }
@@ -1530,14 +1636,24 @@ async function hydratePrefsFromServer(){
     return p;
   }catch{}
 }
-window.addEventListener('pagehide',()=>{stop();el('key').value=''});
+window.addEventListener('pagehide',()=>{
+  stop();el('key').value='';sessionKeys.deepseek='';sessionKeys.gemini='';
+  providerConfig.deepseek=Boolean(providerEnv.deepseek||providerSaved.deepseek);
+  providerConfig.gemini=Boolean(providerEnv.gemini||providerSaved.gemini);
+});
 reset();
 window.initialPetPrefs=hydratePrefsFromServer();
 window.initialPetPrefs.finally(()=>pollVoiceStatus());
 fetch('/chat/config').then(r=>r.json()).then(data=>{
   providerEnv=data.env||{deepseek:Boolean(data.configured),gemini:false};
   providerSaved=data.saved||{deepseek:false,gemini:false};
+  providerSavedState=data.saved_state||{
+    deepseek:providerSaved.deepseek?'present':data.key_storage?.available?'absent':'unknown',
+    gemini:providerSaved.gemini?'present':data.key_storage?.available?'absent':'unknown',
+  };
   providerConfig=data.providers||{deepseek:Boolean(data.configured),gemini:false};
+  providerStorage=data.key_storage||{available:false,backend:null,message:'系统安全密钥库不可用。'};
+  providerMigration=data.key_migration||{required:false,message:''};
   syncProviderUI();
   if(!providerConfig[currentProvider()])notice('首次使用请在设置中填写 API Key。');
 }).catch(()=>notice('本机聊天服务未连接。'));
