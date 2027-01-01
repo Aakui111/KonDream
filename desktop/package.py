@@ -1,59 +1,161 @@
-"""Build a private Windows portable distribution, never copying keys or user history."""
+"""Stage a local Windows portable build from registered characters and merged models."""
+import argparse
+import hashlib
+import json
+import os
+import shutil
+import subprocess
+import sys
+import tempfile
 from pathlib import Path
-import shutil,os,sys
-root=Path(__file__).resolve().parents[1]
-backup=root.parent/(root.name+'_GPU备用')
-app=root/'dist'/'KonDream-Lite'
-out=app/'app'
-py=Path(sys.base_prefix)
-def copy(src,dst):
-    dst.parent.mkdir(exist_ok=True,parents=True)
-    if not dst.exists() or src.stat().st_size!=dst.stat().st_size or src.stat().st_mtime_ns>dst.stat().st_mtime_ns:
-        shutil.copy2(src,dst)
-def tree(src,dst,skip=()):
-    if not src.is_dir():raise FileNotFoundError(src)
-    for folder,dirs,files in os.walk(src):
-        dirs[:]=[n for n in dirs if n not in (*skip,'__pycache__','.git','.cache')]
-        for f in files:
-            if f in skip or f.endswith(('.pyc','.log','.part','.whl')):continue
-            p=Path(folder)/f
-            copy(p,dst/p.relative_to(src))
-rt=app/'runtime'
-for n in ['python.exe','python312.dll','python3.dll','vcruntime140.dll','vcruntime140_1.dll','LICENSE.txt']:
-    copy(py/n,rt/n)
-tree(py/'DLLs',rt/'DLLs')
-tree(py/'Lib',rt/'Lib',('site-packages','test','tests','idlelib','ensurepip','turtledemo'))
-tree(root/'.petservice/Lib/site-packages',rt/'Lib/site-packages',('pip','tests'))
-for py_file in sorted((root/'pet_voice').glob('*.py')):
-    if py_file.name.startswith('test_'):
-        continue
-    copy(py_file, out/'pet_voice'/py_file.name)
-for n in ['web','rust_runtime']:
-    tree(root/'pet_voice'/n,out/'pet_voice'/n)
-tree(root/'live2d',out/'live2d',('sound',))
-tree(root/'models/DACVAE',out/'models/DACVAE')
-tree(root/'models/Irodori-TTS-v5-Small',out/'models/Irodori-TTS-v5-Small',('model.safetensors',))
-merged='outputs/fubuki_rust_lora_3000_merged/Irodori-TTS-v5-Small'
-tree(root/merged,out/merged,('model.safetensors',))
-assert (out/merged/'compact.safetensors').is_file(), 'Run desktop/compact_weights.py first'
-for name in ['outputs/fubuki_round6_rust_bf16_merged_fixed/reference_003_reconstructed.wav','datasets/fubuki_round1/latents/003.pt']:
-    copy(root/name,out/name)
-tree(backup/'pet_voice/gpu_backup',out/'pet_voice/gpu_backup')
-tree(backup/'Irodori-TTS/irodori_tts',out/'Irodori-TTS/irodori_tts')
-copy(backup/'Irodori-TTS/LICENSE',out/'Irodori-TTS/LICENSE')
-tree(backup/'.petcpu',out/'.petcpu',('include','test','tests','bin'))
-site=Path('Irodori-TTS/.venv/Lib/site-packages')
-skip=('torch','torchgen','torchaudio','functorch','torchcodec','torchao','wandb','gradio','gradio_client','tests','test','pyarrow','pyarrow.libs','datasets','pip','pandas','pandas.libs')
-tree(backup/site,out/site,skip+tuple(p.name for p in (backup/site).glob('*+cu128.dist-info')))
-# The portable CPU backend shares the exported FP32 LoRA model with Rust.
-cpu=out/'pet_voice/gpu_backup/engine.py'
-s=(backup/'pet_voice/gpu_backup/engine.py').read_text(encoding='utf8')
-s=s.replace('models/Irodori-TTS-v5-Small/model.safetensors',merged+'/compact.safetensors').replace('ADAPTER / "adapter_model.safetensors", ','')
-s=s.replace('            if not self.accelerator:\n                self.runtime.model.detach_checkpoint(BASE, text_only=True)\n','')
-s=s[:s.index('        if merge:\n')]+s[s.index('        if compact:',s.index('        if merge:\n')):]
-cpu.write_text(s,encoding='utf8')
-copy(root/'tools/start_voice_tui.py',out/'tools/start_voice_tui.py')
-copy(root/'desktop/portable_monitor.py',out/'portable_monitor.py')
-print(app)
+
+ROOT = Path(__file__).resolve().parents[1]
+if __package__ in (None, ""):
+    sys.path.insert(0, str(ROOT))
+
+from desktop.compact_weights import export_compact
+from pet_voice.characters import CHARACTERS, DEFAULT_CHARACTER
+from pet_voice.compact_model import xor_weights
+from pet_voice.gpu_fallback import runtime_root
+from pet_voice.versioning import installed, version
 
 
+def copy(src, dst):
+    dst.parent.mkdir(exist_ok=True, parents=True)
+    shutil.copy2(src, dst)
+
+
+def tree(src, dst, skip=()):
+    if not src.is_dir():
+        raise FileNotFoundError(src)
+    excluded = set(skip) | {"__pycache__", ".git", ".cache", ".voice_cache", ".env", "direct_url.json"}
+    for folder, dirs, files in os.walk(src):
+        dirs[:] = [name for name in dirs if name not in excluded]
+        for name in files:
+            if name in excluded or name.endswith((".pyc", ".log", ".part", ".partial", ".whl")):
+                continue
+            path = Path(folder) / name
+            copy(path, dst / path.relative_to(src))
+
+
+def character_files(spec, root=ROOT):
+    """Return only the selected speaker's runtime inputs, never its training set."""
+    files = (spec.voice_config, spec.voice_reference, spec.voice_latent)
+    for path in (*files, spec.voice_model):
+        path.resolve().relative_to(root.resolve())
+        if not path.is_file():
+            raise FileNotFoundError(f"{spec.id}: {path}")
+    tokenizer = spec.voice_model.parent / "tokenizer"
+    if not tokenizer.is_dir():
+        raise FileNotFoundError(tokenizer)
+    return files
+
+
+def stage_character(spec, out, root=ROOT):
+    for path in character_files(spec, root):
+        copy(path, out / path.relative_to(root))
+    model_dir = spec.voice_model.parent
+    dest = out / model_dir.relative_to(root)
+    tree(model_dir / "tokenizer", dest / "tokenizer")
+    export_compact(spec.voice_model, dest)
+    print(f"{spec.id}: {dest.name}, {spec.voice_reference.name}, {spec.voice_latent.name}", flush=True)
+
+
+def build_launcher(app):
+    # The updater reads the same staged HTML, including when applying old patches.
+    tag = installed(app / "app")
+    numbers = (*version(tag), 0)
+    if any(n > 65535 for n in numbers):
+        raise ValueError(f"Invalid Windows version: {tag}")
+    desktop = ROOT / "desktop"
+    with tempfile.TemporaryDirectory() as temp:
+        header = Path(temp) / "kondream_version.h"
+        header.write_text(
+            "#define KONDREAM_VERSION " + ",".join(map(str, numbers)) + "\n"
+            '#define KONDREAM_VERSION_TEXT "' + ".".join(map(str, numbers)) + '"\n',
+            encoding="ascii",
+        )
+        obj = Path(temp) / "launcher.o"
+        subprocess.run(["windres", "-I", temp, "launcher.rc", "-o", obj], cwd=desktop, check=True)
+        # MinGW's linker cannot reliably write directly to a Unicode project path.
+        launcher = Path(temp) / "KonDream.exe"
+        subprocess.run(["gcc", "-O2", "-municode", "-mwindows", "launcher.c", obj,
+                        "-lshell32", "-o", launcher], cwd=desktop, check=True)
+        copy(launcher, app / launcher.name)
+    (app / ".patch_version").write_text(json.dumps({"version": tag}, indent=2), encoding="utf8")
+
+
+def pack_weight_deltas(out):
+    base = out / CHARACTERS[DEFAULT_CHARACTER].voice_model.relative_to(ROOT).with_name("compact.safetensors")
+    for spec in CHARACTERS.values():
+        if spec.id == DEFAULT_CHARACTER:
+            continue
+        target = out / spec.voice_model.relative_to(ROOT).with_name("compact.safetensors")
+        if base.stat().st_size != target.stat().st_size:
+            continue
+        with target.open("rb") as source:
+            digest = hashlib.file_digest(source, "sha256").hexdigest()
+        xor_weights(base, target, target.with_suffix(".delta"))
+        target.with_suffix(".sha256").write_text(digest, encoding="ascii")
+        target.unlink()
+
+
+def build(app, *, deltas=False):
+    backup = runtime_root()
+    py = Path(sys.base_prefix)
+    out, rt = app / "app", app / "runtime"
+    desktop = ROOT / "desktop"
+    deps = ROOT / ".petdev/desktop-deps"
+    service = ROOT / ".petservice/Lib/site-packages"
+    if not any((folder / "webview").is_dir() for folder in (service, deps)):
+        raise RuntimeError("Install pywebview into .petdev/desktop-deps or .petservice before building")
+    if app.exists() and any(app.iterdir()):
+        raise FileExistsError(f"Choose an empty staging directory with --target: {app}")
+    for spec in CHARACTERS.values():
+        character_files(spec)
+        music = spec.theme_music(ROOT / "pet_voice/web/theme/bgm")
+        print(f"{spec.id} BGM: {music.name if music else 'fallback'}", flush=True)
+    app.mkdir(parents=True, exist_ok=True)
+    for name in ("python.exe", "python312.dll", "python3.dll", "vcruntime140.dll",
+                 "vcruntime140_1.dll", "LICENSE.txt"):
+        copy(py / name, rt / name)
+    tree(py / "DLLs", rt / "DLLs")
+    tree(py / "Lib", rt / "Lib", ("site-packages", "test", "tests", "idlelib", "ensurepip", "turtledemo"))
+    site = Path("Lib/site-packages")
+    if not (service / "webview").is_dir():
+        tree(deps, rt / site, ("bin", "tests"))
+    tree(service, rt / site, ("pip", "tests"))
+    for path in (ROOT / "pet_voice").glob("*.py"):
+        if not path.name.startswith("test_"):
+            copy(path, out / "pet_voice" / path.name)
+    for name in ("web", "rust_runtime", "gpu_backup"):
+        tree(ROOT / "pet_voice" / name, out / "pet_voice" / name)
+    build_launcher(app)
+    tree(ROOT / "live2d", out / "live2d", ("sound",))
+    tree(ROOT / "models/DACVAE", out / "models/DACVAE")
+    tree(ROOT / "models/Irodori-TTS-v5-Small", out / "models/Irodori-TTS-v5-Small", ("model.safetensors",))
+    for spec in CHARACTERS.values():
+        stage_character(spec, out)
+    if deltas:
+        pack_weight_deltas(out)
+    tree(backup / "Irodori-TTS/irodori_tts", out / "Irodori-TTS/irodori_tts")
+    copy(backup / "Irodori-TTS/LICENSE", out / "Irodori-TTS/LICENSE")
+    tree(backup / ".petcpu", out / ".petcpu", ("include", "test", "tests", "bin"))
+    packages = Path("Irodori-TTS/.venv") / site
+    skip = ("torch", "torchgen", "torchaudio", "functorch", "torchcodec", "torchao", "wandb", "gradio",
+            "gradio_client", "tests", "test", "pyarrow", "pyarrow.libs", "datasets", "pip", "pandas", "pandas.libs")
+    tree(backup / packages, out / packages, skip + tuple(p.name for p in (backup / packages).glob("*+cu128.dist-info")))
+    copy(ROOT / "tools/start_voice_tui.py", out / "tools/start_voice_tui.py")
+    for name in ("desktop_window.py", "portable_monitor.py", "KonDream.ico"):
+        copy(desktop / name, out / name)
+    for name in ("LICENSE", "README.md", "README.en.md", "README.ja.md"):
+        copy(ROOT / name, app / name)
+    print(app)
+
+
+if __name__ == "__main__":
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("--target", type=Path, default=ROOT / "dist/KonDream-Lite")
+    parser.add_argument("--deltas", action="store_true", help="Store secondary voices as first-launch deltas")
+    args = parser.parse_args()
+    build(args.target.resolve(), deltas=args.deltas)

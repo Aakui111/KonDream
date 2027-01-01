@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Start the KonDream server and chat page on Linux (text chat; no local voice yet).
+# Start the KonDream server and chat page on Linux (Vulkan local voice is supported).
 set -euo pipefail
 cd "$(dirname "$(readlink -f "$0")")"
 

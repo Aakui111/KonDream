@@ -103,7 +103,7 @@ class ReplyTests(unittest.IsolatedAsyncioTestCase):
     async def test_ui_reply_language(self):
         req = SimpleNamespace(headers={"x-deepseek-key": "test", "x-gemini-key": "test"})
         for model, response in [("deepseek-flash", result), ("gemini-3.5-flash-lite", gemini_result)]:
-            for character in ("fubuki", "mio"):
+            for character in ("fubuki", "mio", "sora"):
                 for language, raw, expected in [
                     ("zh_ja", '{"zh":"你好！","ja":"こんにちは！"}', "你好！"),
                     ("en_ja", '{"en":"Hello!","ja":"こんにちは！"}', "Hello!"),
@@ -505,74 +505,76 @@ class ReplyTests(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(spoken("Hello world"), "")
         self.assertEqual(spoken("[tag]コンコン"), "")
 
-    async def test_dynamic_third_character_isolation(self):
-        from . import characters, history_store
-        from .characters import CharacterSpec
+    def test_sora_member_hints_and_persona(self):
+        from .chat import _dialog_prompt, _persona, member_hint
+
+        for name, nickname in [("星街彗星", "彗酱"), ("Suisei", "彗酱"), ("みこち", "巫女亲"),
+                               ("Roboco", "萝卜亲"), ("宝钟玛琳", "玛琳酱"), ("AZKi", "あずちゃん")]:
+            self.assertIn(nickname, member_hint(name, "sora"))
+        self.assertEqual(member_hint("今天要去图书馆", "sora"), "")
+        self.assertNotIn("巫女亲", member_hint("みこち", "mio"))
+        for language in ("zh", "zh_ja", "en_ja", "ja"):
+            prompt = _dialog_prompt(_persona("sora"), language)
+            self.assertIn("ぬんぬん", prompt)
+            self.assertIn("そらとも", prompt)
+            self.assertNotIn("澪妈妈", prompt)
+
+    async def test_sora_character_isolation(self):
+        from . import history_store
+        from .characters import CHARACTERS
         from .server import make_app
 
         root = Path(self.enterContext(TemporaryDirectory()))
         self.enterContext(patch.object(history_store, "STORE_PATH", root / "history.json"))
         self.enterContext(patch.object(history_store, "_LEGACY_PATH", root / "old_history.json"))
 
-        sora_spec = CharacterSpec(
-            id="sora",
-            name="时乃空",
-            speaker="时乃空",
-            prompt_zh="你是hololive时乃空。",
-            prompt_zh_ja='你是hololive时乃空。输出JSON:{"zh":"中文","ja":"日本語"}',
-            summary_prompt="总结与时乃空的对话。",
-            import_user_prompt="更新时乃空对用户的了解。",
-            import_char_prompt="更新关于时乃空的记忆。",
-            member_notes=((("白上吹雪", "吹雪"), "白上吹雪→叫吹雪酱"),),
-            outfits={"00001_001": "默认"},
-            voice_config=root / "config_sora.yaml",
-            voice_model=root / "model.safetensors",
-            voice_reference=root / "ref.wav",
-            voice_adapter="sora_test",
-        )
-        with patch.dict(characters.CHARACTERS, {"sora": sora_spec}):
-            transport = httpx.ASGITransport(app=make_app(chat_only=True))
-            async with httpx.AsyncClient(transport=transport, base_url="http://127.0.0.1") as client:
-                saved = await client.post(
-                    "/chat/memory/confirm",
-                    json={"text": "时乃空喜欢唱歌和布丁", "target": "character", "character": "sora"},
+        spec = CHARACTERS["sora"]
+        self.assertEqual(spec.voice_config.name, "config_sora.yaml")
+        self.assertIn("sora_rust_lora_3000_merged", spec.voice_model.parts)
+        self.assertEqual(spec.voice_reference.name, "reference_sora.wav")
+        self.assertEqual(len(spec.outfits), 4)
+        transport = httpx.ASGITransport(app=make_app(chat_only=True))
+        async with httpx.AsyncClient(transport=transport, base_url="http://127.0.0.1") as client:
+            saved = await client.post(
+                "/chat/memory/confirm",
+                json={"text": "时乃空喜欢唱歌和布丁", "target": "character", "character": "sora"},
+            )
+            self.assertEqual(saved.status_code, 200)
+            self.assertTrue(saved.json()["conv_id"].startswith("sora_"))
+
+            memory_store.add_memory("c_sora_1", "和空酱聊了演唱会", 20)
+            memory_store.add_memory("import_u1", "用户喜欢草莓蛋糕", 0)
+            memory_store.add_memory("mio_lore1", "大神澪擅长占卜", 0)
+
+            block = memory_store.memory_prompt_block(character="sora")
+            self.assertIn("[关于时乃空] 时乃空喜欢唱歌和布丁", block)
+            self.assertIn("和空酱聊了演唱会", block)
+            self.assertIn("用户喜欢草莓蛋糕", block)
+            self.assertNotIn("大神澪擅长占卜", block)
+
+            r_sora = await client.put(
+                "/chat/history/c_sora_1",
+                json={"character": "sora", "messages": [{"role": "user", "text": "こんそらー！"}]},
+            )
+            self.assertEqual(r_sora.status_code, 200)
+            sora_items = (await client.get("/chat/history?character=sora")).json()["items"]
+            self.assertEqual([x["id"] for x in sora_items], ["c_sora_1"])
+            self.assertEqual((await client.get("/chat/history?character=fubuki")).json()["items"], [])
+
+            with patch.object(
+                httpx.AsyncClient,
+                "post",
+                return_value=result('{"zh":"大家好！","ja":"こんそらー！"}'),
+            ) as api:
+                res = await send(
+                    Chat(character="sora", language="zh_ja", messages=["白上吹雪来找你了吗？"]),
+                    SimpleNamespace(headers={"x-deepseek-key": "test"}),
                 )
-                self.assertEqual(saved.status_code, 200)
-                self.assertTrue(saved.json()["conv_id"].startswith("sora_"))
-
-                memory_store.add_memory("c_sora_1", "和空酱聊了演唱会", 20)
-                memory_store.add_memory("import_u1", "用户喜欢草莓蛋糕", 0)
-                memory_store.add_memory("mio_lore1", "大神澪擅长占卜", 0)
-
-                block = memory_store.memory_prompt_block(character="sora")
-                self.assertIn("[关于时乃空] 时乃空喜欢唱歌和布丁", block)
-                self.assertIn("和空酱聊了演唱会", block)
-                self.assertIn("用户喜欢草莓蛋糕", block)
-                self.assertNotIn("大神澪擅长占卜", block)
-
-                r_sora = await client.put(
-                    "/chat/history/c_sora_1",
-                    json={"character": "sora", "messages": [{"role": "user", "text": "こんそらー！"}]},
-                )
-                self.assertEqual(r_sora.status_code, 200)
-                sora_items = (await client.get("/chat/history?character=sora")).json()["items"]
-                self.assertEqual([x["id"] for x in sora_items], ["c_sora_1"])
-                self.assertEqual((await client.get("/chat/history?character=fubuki")).json()["items"], [])
-
-                with patch.object(
-                    httpx.AsyncClient,
-                    "post",
-                    return_value=result('{"zh":"大家好！","ja":"こんそらー！"}'),
-                ) as api:
-                    res = await send(
-                        Chat(character="sora", language="zh_ja", messages=["白上吹雪来找你了吗？"]),
-                        SimpleNamespace(headers={"x-deepseek-key": "test"}),
-                    )
-                    self.assertEqual(res["reply"], "大家好！")
-                    sys_prompt = api.call_args.kwargs["json"]["messages"][0]["content"]
-                    self.assertIn("时乃空", sys_prompt)
-                    self.assertIn("[关于时乃空] 时乃空喜欢唱歌和布丁", sys_prompt)
-                    self.assertNotIn("大神澪擅长占卜", sys_prompt)
+                self.assertEqual(res["reply"], "大家好！")
+                sys_prompt = api.call_args.kwargs["json"]["messages"][0]["content"]
+                self.assertIn("时乃空", sys_prompt)
+                self.assertIn("[关于时乃空] 时乃空喜欢唱歌和布丁", sys_prompt)
+                self.assertNotIn("大神澪擅长占卜", sys_prompt)
 
     def test_monitor_stages_panel_accepts_rust_keys(self):
         import importlib.util

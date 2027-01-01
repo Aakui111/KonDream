@@ -28,8 +28,30 @@ class StorageTests(unittest.IsolatedAsyncioTestCase):
     def client(self):
         from .server import make_app
 
-        transport = httpx.ASGITransport(app=make_app(chat_only=True))
+        transport = httpx.ASGITransport(app=make_app())
         return httpx.AsyncClient(transport=transport, base_url="http://127.0.0.1")
+
+    async def test_legacy_history_and_resume_across_characters(self):
+        async with self.client() as client:
+            for character in ("fubuki", "mio", "sora"):
+                url = f"/chat/history/c_{character}_long"
+                messages = conversation(202)
+                messages[-1]["speech"] = "こんにちは！"
+                for count in (200, 202):
+                    result = await client.put(url, json={"character": character, "messages": messages[:count]})
+                    self.assertEqual(result.status_code, 200)
+                saved = (await client.get(url)).json()
+                self.assertEqual(saved["start"], 2)
+                self.assertEqual(saved["messages"], messages[2:])
+                saved["messages"].extend(conversation(2, 202))
+                (await client.put(url, json=saved)).raise_for_status()
+                resumed = (await client.get(url)).json()
+                self.assertEqual(resumed["character"], character)
+                self.assertEqual(resumed["start"], 4)
+                self.assertEqual(resumed["messages"], saved["messages"][2:])
+            oversized = await client.put(url, content=b" " * (2 * 1024 * 1024 + 1),
+                                         headers={"content-type": "application/json"})
+            self.assertEqual(oversized.status_code, 413)
 
     async def test_long_conversation_keeps_latest_messages(self):
         async with self.client() as client:
@@ -144,6 +166,12 @@ globalThis.fetch=async(url,o)=>{sent.push([url,JSON.parse(o.body)]);return {ok:t
     await saveTranscript();
     out.push(sent.map(([url,b])=>[url,b.start,b.messages.length,b.messages[0].text]));
   }
+  let warnings=0,requests=0;
+  globalThis.showSaveToast=()=>warnings++;
+  globalThis.fetch=async()=>{requests++;return {ok:false}};
+  transcriptStart=0;transcript=transcript.slice(0,20);
+  await saveTranscript();
+  if(warnings!==1||requests!==1)throw Error('Failed saves must warn and skip summarization');
   console.log(JSON.stringify(out));
 })();
 """

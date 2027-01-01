@@ -20,11 +20,12 @@ async function saveTranscript(keyHeader,key){
   const start=transcriptStart+dropped,messages=transcript.slice(dropped),total=start+messages.length;
   const conv_id=conversationId,character=activeCharId();
   try{
-    await fetch('/chat/history/'+conv_id,{
+    const saved=await fetch('/chat/history/'+conv_id,{
       method:'PUT',
       headers:{'Content-Type':'application/json'},
       body:JSON.stringify({character,start,messages}),
     });
+    if(!saved.ok)throw Error('history');
     if(total>=20&&total%20===0){
       const headers={'Content-Type':'application/json'};
       if(key&&keyHeader)headers[keyHeader]=key;
@@ -34,7 +35,9 @@ async function saveTranscript(keyHeader,key){
         body:JSON.stringify({conv_id,model:el('choice').value,character,start,messages}),
       }).catch(()=>{});
     }
-  }catch{}
+  }catch{
+    if(conversationId===conv_id)showSaveToast('对话未保存，请检查本机服务和磁盘权限。');
+  }
 }
 function renderConversation(conv){
   cancelPendingNewChat();
@@ -463,27 +466,32 @@ function interactionText(line){
   const lang=document.documentElement.lang;
   return (lang==='ja'?line.ja:lang==='en'?line.en:null)||line.zh;
 }
-function pickLine(key,list){
+function pickLineIndex(key,list){
   let idx=Math.floor(Math.random()*list.length);
   if(list.length>1&&idx===lastPick[key])idx=(idx+1)%list.length;
-  lastPick[key]=idx;
-  return list[idx];
+  return idx;
 }
 function playTransientSpeech(key,list,{think=false,fade=true,fromUserGesture=false,revealOnStart=false,minStartAt=0,enterClass=''}={}){
   if(!Array.isArray(list)||!list.length)return;
-  const line=pickLine(key,list);
+  const idx=pickLineIndex(key,list);
+  const line=list[idx];
+  // A cancelled or skipped synthesis must not consume a first-outfit greeting.
+  const showLine=()=>{
+    lastPick[key]=idx;
+    const row=add(line.zh,false,line.ja,line);
+    if(enterClass)row.classList.add(enterClass);
+    return row;
+  };
   if(busy||modelWarming||!bootedUI){
     if(!fade){
       if(modelWarming&&bootedUI&&!busy){
         const token=newChatToken;
         setTimeout(()=>{
           if(token!==newChatToken||busy||pendingCharSwitch)return;
-          const row=add(line.zh,false,line.ja,line);
-          if(enterClass)row.classList.add(enterClass);
+          showLine();
         },160);
       }else{
-        const row=add(line.zh,false,line.ja,line);
-        if(enterClass)row.classList.add(enterClass);
+        showLine();
       }
     }
     return;
@@ -491,8 +499,7 @@ function playTransientSpeech(key,list,{think=false,fade=true,fromUserGesture=fal
   let row=null, bubble=null;
   const ensureRow=()=>{
     if(!row){
-      row=add(line.zh,false,line.ja,line);
-      if(enterClass)row.classList.add(enterClass);
+      row=showLine();
       bubble=row.firstElementChild;
       if(fade) transientTimers.set(row,null);
     }
@@ -527,7 +534,15 @@ function playTransientSpeech(key,list,{think=false,fade=true,fromUserGesture=fal
   if(line.pose)p.pose=line.pose;
   speak(line.ja,p,interactionText(line));
 }
-window.addEventListener('outfit-changed',()=>playTransientSpeech('outfit',activeTheme()?.outfitChangeLines||[],{think:false,fade:true,fromUserGesture:true,revealOnStart:true}));
+window.addEventListener('outfit-changed',()=>{
+  const theme=activeTheme();
+  const outfitId=window.avatarView?.getBounds()?.file?.split('/').pop().split('.')[0];
+  const specific=theme?.outfitLines?.[outfitId];
+  const key=specific?`outfit:${theme.id}:${outfitId}`:'outfit';
+  let lines=theme?.outfitChangeLines||[];
+  if(specific)lines=lastPick[key]===undefined?[specific]:[specific,...lines];
+  playTransientSpeech(key,lines,{think:false,fade:true,fromUserGesture:true,revealOnStart:true});
+});
 window.addEventListener('avatar-touched',e=>{
   const part=e.detail?.part;
   const map=activeTheme()?.touchLines||{};
@@ -1361,11 +1376,6 @@ btn.append(art,group,name);
     };
     charGrid.append(btn);
   }
-  const coming=document.createElement('div');
-  coming.className='char-card is-coming';
-  coming.setAttribute('aria-disabled','true');
-  coming.innerHTML='<span class="char-coming-plus">＋</span><span class="char-coming-text">正在施工...</span><small class="char-coming-sub">sora</small>';
-  charGrid.append(coming);
 }
 el('characterBtn')?.addEventListener('click',()=>{
   if(!charDialog||!window.KonDreamTheme)return;

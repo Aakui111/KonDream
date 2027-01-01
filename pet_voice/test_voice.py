@@ -419,6 +419,73 @@ class TurnTests(unittest.IsolatedAsyncioTestCase):
 
 
 class AccelerationTests(unittest.IsolatedAsyncioTestCase):
+    def test_python_worker_dispatches_character_to_both_backends(self):
+        import os
+        import sys
+        from pathlib import Path
+        from unittest.mock import MagicMock, patch
+        from . import gpu_fallback, worker
+
+        for cpu in (True, False):
+            pipe = MagicMock()
+            pipe.recv.return_value = ("close", ())
+            factory = MagicMock()
+            factory.return_value.info = {}
+            with (patch.object(gpu_fallback, "runtime_root", return_value=Path.cwd()),
+                  patch.object(gpu_fallback, "gpu_voice_class", return_value=factory),
+                  patch.object(gpu_fallback, "enable_fast_cpu"),
+                  patch.object(sys, "path", sys.path.copy()), patch.dict(os.environ)):
+                worker._serve(pipe, None, cpu, 2, True, False, not cpu, "sora")
+                self.assertEqual(factory.call_args.kwargs["character"], "sora")
+                self.assertEqual(pipe.send.call_args.args[0][0], "ok")
+
+    def test_registered_character_portable_assets(self):
+        from dataclasses import replace
+        from pathlib import Path
+        from tempfile import TemporaryDirectory
+        from unittest.mock import patch
+        from desktop.package import stage_character
+        from .characters import CHARACTERS, character_catalog
+        from .gpu_backup.engine import voice_assets
+
+        self.assertEqual(len({s.voice_latent for s in CHARACTERS.values()}), len(CHARACTERS))
+        with TemporaryDirectory() as folder:
+            root = Path(folder)
+            out = root / "app"
+            spec = replace(CHARACTERS["sora"], id="guest", voice_config=root / "config_guest.yaml",
+                           voice_model=root / "guest/model.safetensors", voice_reference=root / "ref.wav",
+                           voice_latent=root / "speaker.pt")
+            (root / "guest/tokenizer").mkdir(parents=True)
+            (root / "guest/tokenizer/config.json").write_text("{}")
+            header = json.dumps({"test": {"dtype": "F32", "shape": [1], "data_offsets": [0, 4]}}).encode()
+            spec.voice_model.write_bytes(len(header).to_bytes(8, "little") + header + bytes(4))
+            spec.voice_config.touch()
+            spec.voice_reference.touch()
+            with self.assertRaises(FileNotFoundError):
+                stage_character(spec, out, root)
+            spec.voice_latent.write_bytes(b"guest")
+            stage_character(spec, out, root)
+            self.assertEqual((out / "speaker.pt").read_bytes(), b"guest")
+            self.assertTrue((out / "ref.wav").is_file())
+            self.assertTrue((out / "guest/header.bin").is_file())
+            self.assertTrue((out / "guest/tokenizer/config.json").is_file())
+            self.assertFalse((out / "guest/model.safetensors").exists())
+            portable = replace(spec, voice_model=out / "guest/model.safetensors", voice_latent=out / "speaker.pt")
+            with patch.dict(CHARACTERS, guest=portable):
+                self.assertEqual(voice_assets("guest"), (portable, out / "guest/compact.safetensors"))
+                with self.assertRaises(ValueError):
+                    voice_assets("unregistered")
+                def guest_status():
+                    return next(row for row in character_catalog() if row["id"] == "guest")
+                self.assertTrue(guest_status()["voice_ready"])
+                self.assertTrue(guest_status()["cpu_assets_ready"])
+                portable.voice_latent.unlink()
+                self.assertFalse(guest_status()["cpu_assets_ready"])
+                with self.assertRaises(FileNotFoundError):
+                    voice_assets("guest")
+                (out / "guest/header.bin").unlink()
+                self.assertFalse(guest_status()["voice_ready"])
+
     def test_prefs_store_fallback_merge_and_atomic_write(self):
         from pathlib import Path
         from tempfile import TemporaryDirectory
@@ -585,6 +652,64 @@ class AccelerationTests(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(events.count(("create", "fubuki")), 1)
         self.assertEqual(events.count(("create", "mio")), 1)
         self.assertEqual(len([e for e in events if e[0] == "close"]), 2)
+
+    def test_graph_warmup_uses_registered_steps(self):
+        from unittest.mock import Mock
+        from .engine_types import STEPS
+        from .gpu_backup.engine import Voice
+
+        voice = Voice.__new__(Voice)
+        voice.greeting = "おはよう！"
+        voice.info = {}
+        voice.accelerator = None
+        voice.graphs = Mock(slots={})
+        voice.synthesize = Mock()
+        for steps in STEPS:
+            voice.synthesize.reset_mock()
+            voice.warmup(steps)
+            self.assertEqual([call.kwargs["steps"] for call in voice.synthesize.call_args_list],
+                             [steps, steps])
+            self.assertFalse(voice.graphs.warming)
+
+    def test_release_after_warm_switch_rebuilds_selected_voice(self):
+        from fastapi.testclient import TestClient
+        from .server import make_app
+        import time
+
+        class TaggedVoice(Dummy):
+            def __init__(self, character):
+                super().__init__()
+                self.character = character
+
+        for count in (1, 2, 3):
+            app = make_app(lambda: TaggedVoice("sora"), initial_character="sora",
+                           factories={"rust": TaggedVoice}, max_resident=count)
+            with self.subTest(count=count), TestClient(app, base_url="http://127.0.0.1") as client:
+                def wake(character):
+                    client.post("/v1/wake", params={"character": character}, json={}).raise_for_status()
+                    for _ in range(100):
+                        if client.get("/health").json()["status"] == "ready":
+                            break
+                        time.sleep(.01)
+                    else:
+                        self.fail("voice did not become ready")
+                    self.assertEqual(app.state.desk.voice.character, character)
+                    return app.state.desk.voice
+
+                first = wake("sora")
+                wake("mio")
+                client.put("/v1/prefs", json={"voice_steps": 40}).raise_for_status()
+                cached = wake("sora")
+                if count > 1:
+                    self.assertIs(cached, first)
+                    self.assertEqual(app.state.desk.cache_steps, 24)
+                self.assertEqual(client.get("/health").json()["default_steps"], 40)
+                client.post("/v1/turns", json={"text": "こんにちは！"}).raise_for_status()
+                self.assertEqual(app.state.desk.active.steps, 40)
+                client.delete("/v1/turns/" + app.state.desk.active.id).raise_for_status()
+                client.post("/v1/release", json={}).raise_for_status()
+                self.assertIsNot(wake("sora"), cached)
+                self.assertEqual(app.state.desk.default_steps, 40)
 
     async def test_prefetch_endpoint(self):
         from unittest.mock import patch

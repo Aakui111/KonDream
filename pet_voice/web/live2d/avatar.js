@@ -119,7 +119,56 @@
     return dx >= 0.092 ? 'arms' : 'body';
   }
 
+  // Sora 00001: the face sways independently of the torso. Read deformed
+  // mesh centers only on taps, in the same normalized space as hitPart().
+  function soraAnchor(mesh, fallbackY) {
+    const rig = model.internalModel;
+    const index = rig.getDrawableIndex(`ArtMesh${mesh}`);
+    if (!(index >= 0)) return fallbackY == null ? null : [0, fallbackY];
+    const vertices = rig.getDrawableVertices(index);
+    if (!vertices?.length) return fallbackY == null ? null : [0, fallbackY];
+    let left = Infinity, right = -Infinity, top = Infinity, bottom = -Infinity;
+    for (let i = 0; i < vertices.length; i += 2) {
+      left = Math.min(left, vertices[i]);
+      right = Math.max(right, vertices[i]);
+      top = Math.min(top, vertices[i + 1]);
+      bottom = Math.max(bottom, vertices[i + 1]);
+    }
+    return [(left + right) / (2 * rig.width) - 0.5, (top + bottom) / (2 * rig.height)];
+  }
+
+  function hitPartSora(nx, _dx, my) {
+    const outfitId = currentFile?.match(/00001_(\d{3})\.model3/)?.[1];
+    const mouthMesh = { '001': 173, '002': 471, '003': 365, '004': 436 }[outfitId];
+    if (my < 0.23) {
+      const [mx, mouthY] = soraAnchor(mouthMesh || 436, 0.198);
+      const x = nx - mx, y = my - mouthY;
+      // Screen-right feather, blue rosette, twin star clips, screen-left lace bow.
+      if (outfitId === '004') {
+        if (x < -0.032 && y > -0.118 && y < -0.044) return 'hairpin';
+      } else if (outfitId === '003') {
+        if (Math.abs(x) > 0.031 && y > -0.12 && y < -0.048) return 'hairpin';
+      } else if (x > 0.028 && y < -0.039) return 'hairpin';
+      if (Math.abs(x) <= 0.036 && Math.abs(y) < 0.015) return 'mouth';
+      return 'head';
+    }
+    const [center, torsoY] = soraAnchor(99, 0.288);
+    const dx = Math.abs(nx - center), y = my - torsoY + 0.288;
+    if (my >= 0.40 && my < 0.54) {
+      const rightHand = { '002': 74, '003': 236 }[outfitId] || 114;
+      const hand = soraAnchor(nx < center ? 108 : rightHand);
+      if (hand && Math.abs(nx - hand[0]) < 0.04 && Math.abs(my - hand[1] - 0.009) < 0.035) return 'arms';
+    }
+    // Same body zones as Fubuki and Mio, relative to Sora's moving waistline.
+    if (y >= 0.245 && y < 0.34 && dx <= 0.085) return 'chest';
+    if (y >= 0.34 && y < 0.395 && dx <= 0.06) return 'navel';
+    if (y >= 0.395) return 'lower';
+    if (y >= 0.245 && dx > 0.085 + Math.max(0, y - 0.32) * 0.31) return 'arms';
+    return 'body';
+  }
+
   const CHARACTER_RIGS = {
+    sora: { headYRatio: 0.17, hitPart: hitPartSora },
     fubuki: { headYRatio: 0.185, hitPart: (_nx, dx, my) => hitPartFubuki(dx, my) },
     mio: { headYRatio: 0.165, hitPart: hitPartMio },
   };
@@ -399,7 +448,9 @@
     const baseScale = Math.min(w * 3.4 / width, (room * 0.98) / (height * (legCutoff - topMargin)));
     const scale = baseScale * userZoom;
     const scaledHeight = height * scale;
-    const bottomY = h - scaledHeight * legCutoff;
+    // Sora's lavender dress ends at the raised center hem, without legs below it.
+    const cutoff = currentChar === 'sora' && currentFile?.endsWith('/00001_004.model3.json') ? 0.515 : legCutoff;
+    const bottomY = h - scaledHeight * cutoff;
     const topSafeY = inset + room * 0.02 - scaledHeight * topMargin;
     model.scale.set(scale);
     model.position.set(w / 2, Math.max(bottomY, topSafeY));

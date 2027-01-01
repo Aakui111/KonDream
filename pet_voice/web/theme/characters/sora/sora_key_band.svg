@@ -1,0 +1,6 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 116 480">
+ <rect x="7" y="5" width="102" height="468" rx="25" fill="#3658bd" stroke="white" stroke-width="7"/>
+ <rect x="18" y="17" width="80" height="444" rx="16" fill="none" stroke="#ffdc76" stroke-width="3" stroke-dasharray="8 6"/>
+ <text transform="translate(40 270) rotate(90)" text-anchor="middle" font-size="55" font-weight="bold" font-family="Georgia" font-style="italic" fill="white">Sora</text>
+ <path fill="#ffdb65" d="M58 370 66 393 89 400 66 407 58 430 50 407 27 400 50 393Z"/>
+</svg>

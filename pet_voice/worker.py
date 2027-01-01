@@ -3,7 +3,6 @@
 import multiprocessing
 import os
 import traceback
-from pathlib import Path
 
 from .engine import Voice as RustVoice
 from .engine_types import DEFAULT_STEPS, Interrupted
@@ -13,14 +12,9 @@ def _serve(pipe, cancelled, cpu, threads, eager, legacy, gpu_backup, character="
     try:
         if gpu_backup or cpu:
             import sys
-            from .engine_types import ROOT
-            backup = Path(os.environ.setdefault("PET_VOICE_GPU_BACKUP_ROOT",
-                                                str(ROOT.parent / (ROOT.name + "_GPU备用"))))
-            packages = backup / "Irodori-TTS/.venv/Lib/site-packages"
-            if not packages.is_dir():
-                raise FileNotFoundError(packages)
+            from .gpu_fallback import gpu_voice_class, runtime_root
+            packages = runtime_root() / "Irodori-TTS/.venv/Lib/site-packages"
             sys.path.insert(0, str(packages))
-            from .gpu_fallback import gpu_voice_class
             voice_type = gpu_voice_class()
         else:
             voice_type = RustVoice
@@ -28,12 +22,12 @@ def _serve(pipe, cancelled, cpu, threads, eager, legacy, gpu_backup, character="
         if cpu:
             os.environ["CUDA_VISIBLE_DEVICES"] = "-1"
             from .gpu_fallback import enable_fast_cpu
-            voice = voice_type(backend="cpu", precision="fp32", threads=threads,
+            voice = voice_type(character=character, backend="cpu", precision="fp32", threads=threads,
                                compact=not legacy)
             enable_fast_cpu(voice)
             voice.info["threads"] = threads
         elif gpu_backup:
-            voice = voice_type(graphs=not eager, compact=not legacy)
+            voice = voice_type(character=character, graphs=not eager, compact=not legacy)
         else:
             voice = voice_type(character=character)
 

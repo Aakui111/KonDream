@@ -34,6 +34,15 @@ def convert(src,dst):
                     size-=n
             assert not f.read(1) and w.tell()==8+len(raw)+offset
         tmp.replace(dst)
+
+
+def export_compact(src, output):
+    convert(src, output / "compact.safetensors")
+    with src.open("rb") as f:
+        n = f.read(8)
+        (output / "header.bin").write_bytes(n + f.read(int.from_bytes(n, "little")))
+
+
 if __name__=='__main__':
     import argparse
     parser=argparse.ArgumentParser(description=__doc__)
@@ -49,7 +58,4 @@ if __name__=='__main__':
         output=(root/'dist/KonDream-Lite/app'/model_path).parent
     else:
         output=src.parent
-    convert(src,output/'compact.safetensors')
-    with src.open('rb') as f:
-        n=f.read(8)
-        (output/'header.bin').write_bytes(n+f.read(int.from_bytes(n,'little')))
+    export_compact(src, output)

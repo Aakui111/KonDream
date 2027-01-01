@@ -1,0 +1,60 @@
+/* Tokino Sora · stage blue, periwinkle paper and gold trim */
+#characterDialog[data-prev-preview="sora"],
+#characterDialog[data-preview="sora"]::before {
+  background: linear-gradient(140deg,#f8fcffed,#e8eaffde), url('/theme/game/pattern_common.png') center / 224px, #a1b9fa;
+}
+#characterDialog[data-prev-preview="sora"] .dlg-wave::before,
+#characterDialog[data-preview="sora"] .dlg-wave::after,
+#characterDialog[data-prev-preview="sora"] #characterApply,
+#characterDialog[data-preview="sora"] #characterApply::after,
+.char-card[data-char-id="sora"] .char-badge {
+  background: linear-gradient(120deg,#3865dcec,#6252cce8), url('/theme/game/pattern_common.png') center / 128px, #4666cd;
+}
+#characterDialog[data-preview="sora"] :is(.dlg-close,#characterCancel) {
+  color: #3555b7; border-color: #728de6; background: #f7faff;
+}
+#characterDialog[data-preview="sora"] .dlg-foot { background: #fafbfff5; border-top-color: #d8dff8; }
+.char-card.is-selected[data-char-id="sora"] {
+  border-color: #4467dc;
+  box-shadow: 0 0 0 2.5px #ffcf5b, 0 12px 26px #3948aa38;
+}
+.char-card[data-char-id="sora"] .char-group { color: #354db2; background: #e8eeff; }
+:root[data-character="sora"] {
+  --ink: #303963; --ink-deep: #202855; --ink-soft: #677198; --slate: #404978;
+  --cyan: #476ee1; --cyan-bright: #6999ff; --cyan-deep: #304eb7; --sky-soft: #dce7ff;
+  --tab-active-a: #465699; --tab-active-b: #2c3677;
+  --tab-idle-a: #779cf7; --tab-idle-b: #486ad5;
+  --dream-blue: #496ce0; --dream-blue-deep: #304eb7; --dream-lilac: #6058a7;
+  --dream-ink: #303963; --dream-line: #a7b5e3;
+  --game-blue: #466bdf; --game-blue-deep: #304eb7; --game-purple: #6459a8; --game-ink: #303963;
+  --wave-active: #ffdb75; --wave-idle: #acbbed; --sub: #626e96;
+  --accent-strong: #304eb7; --accent-outline: #476ee1;
+  --accent-grad: linear-gradient(125deg,#3974e7,#5951c6);
+  --accent-grad-hover: linear-gradient(125deg,#4a83f1,#645add);
+  --slider-fill-start: #486ce2; --slider-fill-end: #9283ee; --slider-track-bg: #dfe6fb;
+  --focus-ring: #486ce237; --surface-tint: #f5f7ff; --surface-tint-alt: #fcfdff;
+  --surface-tint-lib: #eef2ff; --surface-tint-hover: #e3ebff; --surface-tint-active: #e7edff;
+  --surface-pill-soft: #edf2ff; --surface-pill-hover: #dee7ff; --border-input: #c1cff3;
+  --border-subtle: #dae2fa; --border-dashed: #c1cff3; --border-tint: #ccd8fb;
+  --sora-room: url('/theme/characters/sora/sora_room.jpg');
+}
+:root[data-character="sora"] main {
+  background: linear-gradient(160deg,#5367c514,transparent 46%,#24296342),var(--sora-room) center / cover no-repeat;
+}
+:root[data-character="sora"] body:has(#emotions) {
+  background: linear-gradient(#4869cb35,#ffffff12 42%,#292f6740),var(--sora-room) center / cover fixed no-repeat;
+}
+:root[data-character="sora"] #bootScreen::before { background-image: url('/theme/characters/sora/sora_card.jpg'); }
+:root[data-character="sora"] .game-header {
+  background: linear-gradient(115deg,#304cb9,#4879e9 65%,#83b7ff);
+  box-shadow: 0 3px #ffdc79,0 7px 18px #263e9340;
+}
+:root[data-character="sora"] .binder-content > header {
+  background: url('/theme/game/binder_divider.png') center bottom / 94% 2px no-repeat,linear-gradient(110deg,#fff,#edf1ffb0);
+}
+:root[data-character="sora"] .binder-spine { background: linear-gradient(90deg,#5868c7,#93affb 48%,#637edb); }
+:root[data-character="sora"] .binder-tab.active { background: linear-gradient(130deg,#454f99,#292f75); box-shadow: inset 0 3px #ffda74; }
+:root[data-character="sora"] .binder-tab:not(.active) { background: linear-gradient(135deg,#7199f0,#4c63c8); }
+:root[data-character="sora"] :is(.wardrobe-tag,.zoom-badge,#send) { background: var(--accent-grad); color: white; }
+:root[data-character="sora"] .binder-heading { background: var(--accent-grad); color: white; text-shadow: none; }
+:root[data-character="sora"] .bgm-mini { border-color: #8a9ee8; }

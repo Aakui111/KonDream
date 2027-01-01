@@ -12,7 +12,7 @@ from typing import Annotated, Literal
 
 import httpx
 from fastapi import APIRouter, HTTPException, Request
-from pydantic import AfterValidator, BaseModel, Field
+from pydantic import AfterValidator, BaseModel, Field, model_validator
 
 from .characters import (
     ZH_REPLY_STYLE,
@@ -33,6 +33,7 @@ from .characters import (
     get_character,
 )
 from .history_store import (
+    MAX_MESSAGES,
     delete_conversation,
     list_conversations,
     load_conversation,
@@ -205,11 +206,26 @@ class HistoryMessage(BaseModel):
     speech: str | None = Field(default=None, max_length=1200)
 
 
-class HistorySave(BaseModel):
+class TranscriptWindow(BaseModel):
+    start: int = Field(default=0, ge=0)
+
+    @model_validator(mode="before")
+    @classmethod
+    def latest_messages(cls, data):
+        # Older pages send their whole transcript. Keep offsets absolute.
+        if isinstance(data, dict) and isinstance(data.get("messages"), list):
+            messages = data["messages"]
+            start = data.get("start", 0)
+            if len(messages) > MAX_MESSAGES and isinstance(start, int) and start >= 0:
+                return {**data, "start": start + len(messages) - MAX_MESSAGES,
+                        "messages": messages[-MAX_MESSAGES:]}
+        return data
+
+
+class HistorySave(TranscriptWindow):
     title: str | None = Field(default=None, max_length=64)
     character: CharacterId | None = None
-    start: int = Field(default=0, ge=0)
-    messages: list[HistoryMessage] = Field(max_length=200)
+    messages: list[HistoryMessage] = Field(max_length=MAX_MESSAGES)
 
 
 @router.get("/chat/history")
@@ -248,12 +264,11 @@ async def history_delete(cid: str):
     return {"deleted": delete_conversation(cid)}
 
 
-class MemorySummarize(BaseModel):
+class MemorySummarize(TranscriptWindow):
     conv_id: str = Field(min_length=4, max_length=64)
     model: Literal["deepseek-flash", "gemini-3.5-flash-lite"] = "deepseek-flash"
     character: CharacterId = "fubuki"
-    start: int = Field(default=0, ge=0)
-    messages: list[HistoryMessage] = Field(min_length=1, max_length=200)
+    messages: list[HistoryMessage] = Field(min_length=1, max_length=MAX_MESSAGES)
 
 
 class MemoryImport(BaseModel):
