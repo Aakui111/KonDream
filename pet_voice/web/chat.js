@@ -670,6 +670,7 @@ async function pollVoiceStatus(){
     if(res.ok){
       const data=await res.json();
       if(data.engine)activeEngine=data.engine;
+      voiceOptions.setEngines(data.engines);
       const desiredChar=activeCharId();
       const charMatched=!data.character||data.character===desiredChar;
       if(!pendingCharSwitch&&data.status==='ready'&&!charMatched&&!busy&&!playback){

@@ -38,6 +38,7 @@ async function status() {
   try {
     const info = await (await request('/health')).json();
     booted = info.status === 'ready';
+    voiceOptions.setEngines(info.engines);
     el('status').className = info.status;
     el('phase').textContent = {ready:'引擎就绪', idle:'模型已释放',releasing:'释放模型中',loading:'加载模型中', warming:'正在预热', error:'加载失败'}[info.status];
     el('wake').hidden = info.status !== 'idle';

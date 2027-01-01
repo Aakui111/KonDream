@@ -1,5 +1,6 @@
 """Shared voice types and light helpers; importing this module never loads PyTorch/CUDA."""
 
+import os
 import io
 import struct
 import wave
@@ -10,6 +11,8 @@ ROOT = Path(__file__).resolve().parents[1]
 GREETING = "あさくらつき、また会えたね！"
 RUST_STEPS = (24, 40, 60)
 CPU_STEPS = (16, 24, 40)
+# The CPU engine needs the Windows PyTorch runtime.
+VALID_ENGINES = ("rust", "cpu") if os.name == "nt" else ("rust",)
 STEPS = (16, 24, 40, 60)
 DEFAULT_STEPS = 24
 

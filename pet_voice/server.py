@@ -40,7 +40,7 @@ from .characters import (
 )
 from .compact_model import cleanup_compact_safetensors
 from .engine import Voice as RustVoice, prefetch_character_assets
-from .engine_types import CPU_STEPS, DEFAULT_STEPS, ROOT, RUST_STEPS, STEPS, Interrupted
+from .engine_types import CPU_STEPS, DEFAULT_STEPS, ROOT, RUST_STEPS, STEPS, VALID_ENGINES, Interrupted
 from .prefs_store import RuntimePrefs, load_prefs, merge_prefs, save_prefs
 from .socket_api import voice_socket
 from .turns import (
@@ -1024,7 +1024,7 @@ def make_app(
             service="pet-voice-v1", status=desk.phase, error=desk.error, runtime=desk.info,
             engine=desk.engine, character=desk.character,
             default_steps=desk.default_steps, cache_steps=desk.cache_steps, cached_phrases=list(desk.cache),
-            progress=progress, active=desk.active is not None,
+            progress=progress, active=desk.active is not None, engines=VALID_ENGINES,
         )
 
         if monitor:
@@ -1125,6 +1125,8 @@ def main():
                       help="Open the local player on startup")
     mode.add_argument("--stop", action="store_true", help="Stop this local voice service")
     args = parser.parse_args()
+    if args.cpu_fast and "cpu" not in VALID_ENGINES:
+        parser.error("--cpu-fast is only available on Windows")
     url = f"http://127.0.0.1:{args.port}/"
     if not args.chat:
         url += "studio"
@@ -1175,6 +1177,7 @@ def main():
         "rust": lambda character="fubuki": create_voice(False, character),
         "cpu": lambda character="fubuki": create_voice(True, character),
     }
+    factories = {name: factories[name] for name in VALID_ENGINES}
     app = make_app(
         lambda: factories[initial](character=initial_character),
         open_url=url if args.open else None,

@@ -17,11 +17,10 @@ from pathlib import Path
 from typing import Any
 
 from .characters import CHARACTERS, DEFAULT_CHARACTER
-from .engine_types import CPU_STEPS, DEFAULT_STEPS, RUST_STEPS
+from .engine_types import CPU_STEPS, DEFAULT_STEPS, RUST_STEPS, VALID_ENGINES
 
 LOG = logging.getLogger(__name__)
 STORE_PATH = Path.home() / ".kondream_prefs.json"
-VALID_ENGINES = ("rust", "cpu")
 VALID_CHAT_MODELS = ("deepseek-flash", "gemini-3.5-flash-lite")
 VALID_FPS = (0, 30, 50, 60, 120)
 VALID_BGM_MODES = ("single", "list", "shuffle")
