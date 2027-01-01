@@ -359,7 +359,7 @@ async def memory_summarize(data: MemorySummarize, request: Request):
     persona = _persona(data.character)
     transcript = "\n".join(f"{'用户' if m.role == 'user' else persona['speaker']}: {m.text}" for m in chunk)
     summary = await _summarize_messages(transcript, data.model, request, persona["summary_prompt"], is_import=False)
-    entry = add_memory(data.conv_id, summary, end)
+    entry = add_memory(data.conv_id, summary, end, data.character)
     return {"created": True, "memory": entry, "cursor": end}
 
 

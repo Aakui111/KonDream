@@ -1515,6 +1515,8 @@ async function hydratePrefsFromServer(){
     if(!dialog.open)window.KonDreamLanguage.apply(p.ui_language);
     if(p.character&&window.KonDreamTheme&&!pendingCharSwitch&&p.character!==window.KonDreamTheme.getId()){
       window.KonDreamTheme.set(p.character);
+      // The ID made at page load names the previous character.
+      if(!transcript.length)conversationId=newConversationId();
     }
     if(typeof p.chat_model==='string'&&Array.from(el('choice').options).some(o=>o.value===p.chat_model)){
       el('choice').value=p.chat_model;
