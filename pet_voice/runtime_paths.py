@@ -146,7 +146,10 @@ def _configured_variant(env: Mapping[str, str], system: str) -> str:
         return _slug(configured)
     if env.get("KONDREAM_IRODORI_BIN", "").strip():
         return "custom"
-    return {"windows": "both", "linux": "cuda"}.get(system, "unknown")
+    if system == "linux":
+        backend = env.get("IRODORI_BACKEND", "").strip().lower()
+        return {"cuda": "cuda", "auto": "both"}.get(backend, "vulkan")
+    return "both" if system == "windows" else "unknown"
 
 
 def _configured_version(env: Mapping[str, str], *, custom: bool = False) -> str:
@@ -176,6 +179,20 @@ def select_runtime_binary(
         selected = Path(root) / "pet_voice" / "rust_runtime" / "bin" / "irodori.exe"
     elif system == "linux":
         selected = _default_linux_runtime_dir(env=env, root=Path(root), system=system) / "irodori"
+        # The upstream Vulkan launcher installs its binary under rust_runtime.
+        # Keep the managed CUDA path and honor an explicitly chosen version/variant.
+        if (
+            env.get("IRODORI_BACKEND", "").strip().lower() != "cuda"
+            and not env.get("KONDREAM_IRODORI_VERSION", "").strip()
+            and not env.get("KONDREAM_IRODORI_VARIANT", "").strip()
+            and (
+                env.get("IRODORI_BACKEND", "").strip().lower() != "auto"
+                or not selected.is_file()
+            )
+        ):
+            bundled = Path(root) / "pet_voice" / "rust_runtime" / "bin" / "irodori"
+            if bundled.is_file() or not selected.is_file():
+                selected = bundled
     else:
         selected = Path(root) / "pet_voice" / "rust_runtime" / "bin" / "irodori"
     return resolve_project_path(selected, root=root, label="Irodori runtime binary")

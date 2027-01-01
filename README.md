@@ -2,13 +2,13 @@
 
 **简体中文** · [English](README.en.md) · [日本語](README.ja.md)
 
-**用中文、英文或日文和白上吹雪、大神澪聊天，听她们用日语回应。**
+**用中文、英文或日文和白上吹雪、大神澪、时乃空聊天，听她们用日语回应。**
 
 云端回复的文字跟随界面语言，日语配音由本机实时合成。想再听一遍，点一下气泡就能重播。
 
-从吹雪切换到澪，桌面上的角色、声音和界面配色也会一起变换。两位角色会分别记住你选的服装，下次见面时依然穿着那一套。
+切换角色时，声音、房间和界面配色会一起变化。三位角色分别记住上次穿的服装。
 
-**源码版本 `v1.1.3`**　·　[下载便携版](https://github.com/xeefish/KonDream/releases)　·　[反馈问题](https://github.com/xeefish/KonDream/issues)　·　[作者 B 站](https://b23.tv/o4zgRpy)　·　QQ 交流群 `1140969441`
+**源码版本 `v1.2.0`**　·　Linux 分支支持聊天页与 Vulkan 本地语音（见 [Linux 指南](docs/linux-voice.md)）　·　[下载便携版](https://github.com/xeefish/KonDream/releases)　·　[反馈问题](https://github.com/xeefish/KonDream/issues)　·　[作者 B 站](https://b23.tv/o4zgRpy)　·　QQ 交流群 `1140969441`
 
 > **对话与配音**　DeepSeek 或 Gemini 联网生成回复，需自备 API Key。Irodori-TTS 在本地合成语音，支持 NVIDIA 显卡或 CPU 推理。
 
@@ -20,7 +20,9 @@
 
 保存后，新云端回复和互动气泡会使用所选语言，配音仍为日语。日语界面优先显示已有的日语配音文本，原始记录不变。
 
-**升级至 v1.1.3**　v1.1.2 用户可在「设置」中检查更新。若下载超时，请[手动下载同一份增量补丁](https://github.com/xeefish/KonDream/releases/download/v1.1.3/KonDream-Lite-patch-v1.1.2-to-v1.1.3.zip)，退出程序并备份，在 `KonDream.exe` 旁新建空文件夹，将补丁解压至该文件夹并运行其中的 `应用补丁.cmd`。v1.1.1 用户请先手动应用 [v1.1.2 补丁](https://github.com/xeefish/KonDream/releases/tag/v1.1.2)。
+**升级至 v1.2.0**　仅适用于 v1.1.3。退出程序并备份，在 `KonDream.exe` 旁新建空文件夹，将 `KonDream-Lite-patch-v1.1.3-to-v1.2.0.zip` 解压到该文件夹，运行其中的 `应用补丁.cmd`。其他版本请使用完整包。
+
+每段对话在本机保留最近 200 条消息。超过上限后继续保存新消息，重新打开时从最近 200 条恢复。自动摘要优先于手动确认的记忆被清理。
 
 ## 实机预览
 
@@ -47,17 +49,17 @@
 
 ## 第一次使用
 
-1. 从 [v1.1.1](https://github.com/xeefish/KonDream/releases/tag/v1.1.1) 下载两个完整包分卷，放在同一目录，用 7-Zip 打开第一卷解压。随后依次应用 v1.1.2 和 v1.1.3 补丁。
+1. 将 v1.2.0 完整便携版解压到新目录。若使用分卷包，将所有分卷放在一起，用 7-Zip 打开 `.zip.001` 并解压。首次启动会还原并校验澪和空的语音模型，请耐心等待。
 2. 在可写目录中保留 `KonDream.exe`、`app` 和 `runtime` 的相对位置，双击 `KonDream.exe`。
 3. 打开 **设置**，选择对话服务，填写密钥并保存。没有 NVIDIA 显卡时可选择 CPU 引擎。
 
-## v1.1.3 能做什么
+## v1.2.0 能做什么
 
-**本次更新**　更新器按 8 MiB 分段下载，读取超时或连接中断后最多自动重试 3 次。同一次安装中，服务器支持分段请求时会从断点继续。安装前仍会核对 SHA-256。
+**本次更新**　新增时乃空、四套服装、专属音乐与触摸互动。三位角色均支持 Rust/CUDA 和 CPU/INT8。修复角色切换后采样步数回退，强化补丁版本校验。
 
 | 想做什么 | 从哪里开始 |
 | --- | --- |
-| 换角色和服装 | 在 **角色** 中选择吹雪或澪，再用左下角菜单换装。重新打开桌宠会恢复选择。 |
+| 换角色和服装 | 在 **角色** 中选择吹雪、澪或空，再用左下角菜单换装。重新打开桌宠会恢复选择。 |
 | 接着上次的话题聊 | 在 **历史** 中打开过去的对话。要开始新话题，点击 **对话**。 |
 | 听日语配音 | 点击回复气泡重播。**设置** 中可调整推理引擎、采样步数和语音音量。 |
 | 边聊边听音乐 | 顶栏和 **音乐** 页共用一个播放器。可导入本地音乐、调整播放顺序和循环模式。角色朗读时音乐会自动降低音量。 |
@@ -70,10 +72,10 @@
 | 本地路径 | 用途 |
 | --- | --- |
 | `.petservice/` | Python 服务环境 |
-| `live2d/fubuki/`、`live2d/mio/` | 两位角色的模型与表情资源 |
+| `live2d/fubuki/`、`live2d/mio/`、`live2d/sora/` | 三位角色的模型与表情资源 |
 | `models/`、`outputs/` | 语音模型与参考音频，具体路径见 [角色配置](pet_voice/characters.py) |
 | `pet_voice/rust_runtime/bin/` | Rust 推理程序与运行库 |
-| `pet_voice/web/theme/bgm/mio_theme.mp3` | 可选的澪主题曲，需自行提供有权使用的本地音频 |
+| `pet_voice/web/theme/bgm/mio_theme.mp3` | 以及同目录的 `sora_theme.mp3` 为可选的角色主题曲，需自行提供有权使用的本地音频 |
 
 准备好环境后，双击 **启动桌宠聊天.cmd**，或在项目根目录运行以下命令。停止服务可用 **停止桌宠服务.cmd**。
 
@@ -88,14 +90,14 @@
 .\.petservice\Scripts\python.exe -X utf8 -u tools\start_voice_tui.py
 
 # 运行单元测试
-.\.petservice\Scripts\python.exe -m unittest pet_voice.test_voice pet_voice.test_chat pet_voice.test_keystore pet_voice.test_bgm pet_voice.test_updater -v
+.\.petservice\Scripts\python.exe -m unittest discover -s pet_voice -t . -v
 ```
 
-### Linux / WSL2（浏览器无语音模式）
+### Linux / WSL2 源码启动
 
-Linux 源码启动目前提供实验性的本机浏览器与聊天模式。它不初始化语音推理；需要语音、Live2D 模型等资源的功能不可用。此模式无需 CUDA、PyTorch、pywebview 或 Windows WebView2。要求 Linux x86-64 与 Python 3.12。
+`./start.sh` 启动本机浏览器与聊天服务，无需初始化语音推理，也无需 CUDA、PyTorch、pywebview 或 Windows WebView2。要求 Linux x86-64 与 Python 3.12。
 
-Linux Irodori/CUDA 运行时需由用户自行提供，准备步骤与验证范围请参阅 [Linux runtime setup](docs/linux-runtime-setup.md)。本次变更及验证结果见 [Linux 移植变更摘要](docs/linux-port-change-summary.md)。
+需要语音时，参照 [Vulkan 指南](docs/linux-voice.md) 或 [CUDA 指南](docs/linux-runtime-setup.md) 安装运行时及语音资源，再执行 `./start-linux.sh` 启动语音服务并打开聊天页。该入口默认使用 Vulkan；设定 `IRODORI_BACKEND=cuda` 可切换为 CUDA。Linux CUDA 默认传入 `--tile 1024`，可用 `IRODORI_TILE`（整数 `0`–`65536`）覆盖。`./start-linux.sh --stop` 停止语音服务。两种启动方式默认使用同一端口 8876，切换前请先停止当前服务。
 
 首次准备环境时，在仓库根目录执行。默认使用 Python 3.12；可用 `PYTHON_BIN` 指定解释器，脚本会在创建 venv 前检查实际版本。`setup-linux.sh` 只会初始化不存在的 `.petservice`；它会为新建 venv 写入包含规范化项目路径和随机 nonce 的所有权记录。已有环境不会被覆盖，无法证明归属的环境会由清理脚本保留。依赖版本及传递依赖均固定在 `requirements-linux.txt`：
 
@@ -123,7 +125,9 @@ tools/test_cleanup_linux_cache.sh
 ./clean-local.sh --confirm
 ```
 
-Linux 默认测试入口 `./test-linux.sh` 包含 `pet_voice.test_keystore`；其中仅 Windows 可运行的 DPAPI 用例在 Linux 标记为 skip。`start.sh` 的 `--no-open` 明确禁止自动打开浏览器（也是默认行为），`--open` 请求打开；该启动脚本始终使用无语音模式。`start.sh`、`stop.sh` 和 `test-linux.sh` 都用 `.petservice/bin/python`，并把 HOME、临时目录、XDG、pip、uv 与 Python 缓存放在项目 `.cache/`。Linux 语音监控 TUI 需要语音已启用的服务；`./start.sh` 始终运行无语音模式。手动启动时将 `HOME`、`TMPDIR`/`TMP`/`TEMP`、`XDG_CACHE_HOME`、`XDG_CONFIG_HOME`、`XDG_DATA_HOME`、`PIP_CACHE_DIR`、`UV_CACHE_DIR`、`PYTHONPYCACHEPREFIX` 和 `PYTHONPATH` 指向项目内路径；完整命令见 runtime 指南。`tools/start_voice_tui.py` 通过 `PET_VOICE_SERVICE_URL`（默认 `http://127.0.0.1:8876`）选择服务地址，不接受 `--port`；直接运行 Rich monitor 时可用 `--port`。网页启动会检查 `WAYLAND_DISPLAY` 指向的活动 Wayland socket 或 `DISPLAY` 对应的本地 X11 socket，并检查可用终端；缺少任一条件时返回带项目内环境设置的手动命令。Linux 成功响应表示 `launch-requested`、`confirmed_open=false`，前端提示启动请求已发出但终端是否打开尚未确认；Windows 行为不变。
+`./test-linux.sh` 自动发现 `pet_voice` 下的单元测试；仅 Windows 可运行的 DPAPI 用例在 Linux 跳过。`start.sh`、`stop.sh` 和 `test-linux.sh` 都用 `.petservice/bin/python`，并将 HOME、临时目录、XDG、pip、uv 与 Python 缓存放在项目 `.cache/`。
+
+Linux 语音监控 TUI 需要启用语音。项目内环境配置及手动启动命令见 [CUDA 指南的 TUI 一节](docs/linux-runtime-setup.md#manual-linux-tui)。`tools/start_voice_tui.py` 通过 `PET_VOICE_SERVICE_URL`（默认 `http://127.0.0.1:8876`）选择服务地址；直接运行 Rich monitor 时可用 `--port`。网页启动会检查本地 Wayland 或 X11 socket 及可用终端。条件不足时返回 HTTP 409 和手动命令。Linux 成功响应表示启动请求已发出（`mode=launch-requested`、`confirmed_open=false`），终端是否打开尚未确认。
 
 清理前先停止运行中的服务；随后清理可重建环境和生成缓存、临时文件及日志：
 
@@ -157,7 +161,7 @@ Linux 默认测试入口 `./test-linux.sh` 包含 `pet_voice.test_keystore`；�
 
 - **系统**：Windows 10 / 11 x64（已安装 Microsoft Edge WebView2 Runtime）
 - **推理引擎**：Rust / CUDA 使用 NVIDIA 显卡，CPU / INT8 可在无独显环境下使用。
-- **磁盘空间**：使用紧凑权重的便携版运行 Rust 引擎时，每个角色临时展开约 4.42 GiB。切换两位角色建议额外预留 10 GiB，正常退出时清理。
+- **磁盘空间**　解压完成后建议额外保留 18 GiB。首次启动会还原差异权重，Rust 引擎每个角色还会临时展开约 4.42 GiB，正常退出时清理。
 
 ---
 
@@ -184,7 +188,7 @@ Linux 默认测试入口 `./test-linux.sh` 包含 `pet_voice.test_keystore`；�
 
 ### 4. 游戏素材、背景音乐与角色 IP 声明
 - **holodori-archive**：部分界面视觉参考与游戏素材来源（<https://holodori-archive.fyi>）。
-- **版权声明**：角色 **白上吹雪（Shirakami Fubuki）**、**大神澪（Ookami Mio）** 及 *hololive Dreams* 相关的 Live2D 模型/动作/表情、界面视觉元素、背景音乐（BGM）与音效等素材，著作权及一切权利均归 **COVER Corporation / hololive production** 及相关版权方所有。
+- **版权声明**：角色 **白上吹雪（Shirakami Fubuki）**、**大神澪（Ookami Mio）**、**时乃空（Tokino Sora）** 及 *hololive Dreams* 相关的 Live2D 模型/动作/表情、界面视觉元素、背景音乐（BGM）与音效等素材，著作权及一切权利均归 **COVER Corporation / hololive production** 及相关版权方所有。
 - 本项目与 COVER Corporation、hololive production 及相关游戏官方无任何从属、合作或授权关系，仅供个人学习与非商业交流使用。如版权方提出移除请求，将立即删除相关内容。
 
 ### 5. 云端对话接口（由用户自行配置）

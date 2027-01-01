@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import hashlib
 import json
 import os
 import subprocess
@@ -33,15 +34,14 @@ def _marker_owns(marker: Path, target: Path, *, kind: str) -> bool:
     if marker.is_symlink() or not marker.is_file() or not target.is_file():
         return False
     try:
-        expected = json.loads(_ownership_record(target, kind=kind))
-        recorded = json.loads(marker.read_text(encoding="utf-8"))
+        return json.loads(marker.read_text(encoding="utf-8")) == json.loads(
+            _ownership_record(target, kind=kind)
+        )
     except (OSError, ValueError, json.JSONDecodeError):
         return False
-    return recorded == expected
 
 
 def _remove_orphaned_expansion_marker(model_path: Path, marker: Path) -> bool:
-    """Remove a valid KonDream expansion marker left after its model was cleaned up."""
     if model_path.exists() or model_path.is_symlink() or marker.is_symlink() or not marker.is_file():
         return False
     try:
@@ -65,6 +65,45 @@ def _windows_launcher_requested(launcher: str) -> bool:
     return os.name == "nt" and bool(launcher) and Path(launcher).is_file()
 
 
+def xor_weights(base: Path, other: Path, output: Path) -> str:
+    """Stream a reversible difference and return the hash of the output."""
+    import numpy as np
+
+    if base.stat().st_size != other.stat().st_size:
+        raise ValueError(f"Weight sizes differ: {other}")
+    digest = hashlib.sha256()
+    with base.open("rb") as a, other.open("rb") as b, output.open("wb") as dst:
+        while chunk := a.read(_CHUNK_BYTES):
+            diff = np.bitwise_xor(np.frombuffer(chunk, "u1"), np.frombuffer(b.read(len(chunk)), "u1"))
+            dst.write(diff)
+            digest.update(diff)
+    return digest.hexdigest()
+
+
+def restore_delta(base: Path, target: Path) -> None:
+    delta = target.with_suffix(".delta")
+    if not delta.is_file():
+        return
+    expected = target.with_suffix(".sha256").read_text(encoding="ascii").strip()
+    temp = target.with_suffix(".restore.partial")
+    try:
+        if xor_weights(base, delta, temp) != expected:
+            raise ValueError(f"语音模型还原校验失败，请检查安装包：{target}")
+        temp.replace(target)
+        delta.unlink()
+    finally:
+        temp.unlink(missing_ok=True)
+
+
+def restore_portable_weights():
+    from .characters import CHARACTERS, DEFAULT_CHARACTER
+
+    base = CHARACTERS[DEFAULT_CHARACTER].voice_model.with_name("compact.safetensors")
+    for spec in CHARACTERS.values():
+        if spec.id != DEFAULT_CHARACTER:
+            restore_delta(base, spec.voice_model.with_name("compact.safetensors"))
+
+
 def expand_compact_safetensors(model_path: Path) -> bool:
     """Expand compact.safetensors + header.bin into model_path if missing.
 
@@ -84,11 +123,9 @@ def expand_compact_safetensors(model_path: Path) -> bool:
     partial_marker = Path(str(partial_path) + _PARTIAL_MARKER_SUFFIX)
     if expansion_marker.exists() and not model_path.exists():
         _remove_orphaned_expansion_marker(model_path, expansion_marker)
-    if (
-        partial_path.exists() or partial_path.is_symlink()
-        or partial_marker.exists() or partial_marker.is_symlink()
-        or expansion_marker.exists() or expansion_marker.is_symlink()
-    ):
+    if any(path.exists() or path.is_symlink() for path in (
+        partial_path, partial_marker, expansion_marker,
+    )):
         raise FileExistsError(f"Refusing to overwrite existing compact expansion data beside {model_path}")
 
     launcher = os.environ.get("KONDREAM_LAUNCHER", "").strip()
@@ -104,12 +141,8 @@ def expand_compact_safetensors(model_path: Path) -> bool:
                 creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0),
             )
             if model_path.is_file():
-                marker = Path(str(model_path) + _EXPANSION_MARKER_SUFFIX)
-                try:
-                    with marker.open("x", encoding="utf-8") as fh:
-                        fh.write(_ownership_record(model_path, kind="expanded"))
-                except FileExistsError as exc:
-                    raise FileExistsError(f"Refusing to claim existing expansion marker: {marker}") from exc
+                with expansion_marker.open("x", encoding="utf-8") as marker:
+                    marker.write(_ownership_record(model_path, kind="expanded"))
                 return True
 
     import numpy as np
@@ -176,11 +209,8 @@ def expand_compact_safetensors(model_path: Path) -> bool:
                         f"Expanded size mismatch: got {dst.tell()}, expected {len(header_bytes) + expected_end}"
                     )
 
-            partial_marker.write_text(
-                _ownership_record(partial_path, kind="partial"), encoding="utf-8"
-            )
-
-        if model_path.exists():
+        partial_marker.write_text(_ownership_record(partial_path, kind="partial"), encoding="utf-8")
+        if model_path.exists() or model_path.is_symlink():
             raise FileExistsError(f"Refusing to overwrite existing model: {model_path}")
         partial_path.replace(model_path)
         partial_created = False

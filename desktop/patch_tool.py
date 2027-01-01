@@ -17,22 +17,24 @@ import zipfile
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[1]
+if __package__ in (None, ""):
+    sys.path.insert(0, str(ROOT))
+
+from pet_voice.versioning import installed
+
 DEFAULT_TARGET = ROOT / "KonDream-Lite"
 PATCH_DIR = ROOT / "patches"
 MANIFEST_DIR = PATCH_DIR / "manifests"
 ARCHIVE_DIR = PATCH_DIR / "archives"
 LATEST_FILE = PATCH_DIR / "latest.json"
 
-EXCLUDE_DIRS = {"__pycache__"}
-EXCLUDE_SUFFIXES = {".pyc", ".pyo"}
+EXCLUDE_DIRS = {"__pycache__", ".voice_cache", ".cache", ".git"}
+EXCLUDE_SUFFIXES = {".pyc", ".pyo", ".log", ".partial", ".part"}
 EXCLUDE_REL_PATHS = {
     "check.txt",
     "KonDream.error.txt",
     ".patch_version",
     "清理残余补丁.cmd",
-    "app/outputs/rust_tts_server.log",
-    "app/outputs/fubuki_rust_lora_3000_merged/Irodori-TTS-v5-Small/model.safetensors",
-    "app/outputs/fubuki_rust_lora_3000_merged/Irodori-TTS-v5-Small/KonDream.partial",
 }
 
 APPLY_PATCH_PY = r'''"""Apply a KonDream-Lite incremental patch zip safely with SHA-256 verification."""
@@ -40,6 +42,7 @@ APPLY_PATCH_PY = r'''"""Apply a KonDream-Lite incremental patch zip safely with 
 from __future__ import annotations
 
 import ctypes
+import re
 import hashlib
 import json
 import shutil
@@ -111,6 +114,10 @@ def main() -> int:
         return 1
 
     meta = json.loads(manifest_path.read_text(encoding="utf-8"))
+    page = (target / "app/pet_voice/web/chat.html").read_text(encoding="utf8")
+    tags = re.findall(r'id="appVersion"[^>]*>(v[0-9.]+)<', page)
+    if len(tags) != 1 or tags[0] not in meta["supported_from_versions"]:
+        raise ValueError("当前安装版本不适用此补丁，未改动任何文件。")
     print(f"目标目录: {target}")
     print(f"应用补丁: {meta['from_version']} -> {meta['to_version']}")
     if meta.get("note"):
@@ -154,19 +161,6 @@ def main() -> int:
             deleted += 1
             print(f"  [DEL] {rel}")
 
-    (target / ".patch_version").write_text(
-        json.dumps(
-            {
-                "version": meta["to_version"],
-                "from_version": meta["from_version"],
-                "applied_at": meta["created_at"],
-                "note": meta.get("note", ""),
-            },
-            ensure_ascii=False,
-            indent=2,
-        ),
-        encoding="utf-8",
-    )
     print(f"完成！已更新 {count} 个文件，删除 {deleted} 个文件。当前版本：{meta['to_version']}")
     if "--no-self-delete" not in sys.argv:
         cleanup_self()
@@ -218,6 +212,8 @@ def sha256_file(path: Path) -> str:
 
 
 def should_exclude(rel_posix: str, path: Path) -> bool:
+    if path.name == "model.safetensors" and path.parts[:2] == ("app", "outputs"):
+        return True
     if rel_posix in EXCLUDE_REL_PATHS:
         return True
     if any(part in EXCLUDE_DIRS for part in path.parts):
@@ -278,7 +274,15 @@ def archive_source(version: str) -> Path:
     return out
 
 
+def validate_build(target: Path, version: str):
+    page = installed(target / "app")
+    marker = target / ".patch_version"
+    if not marker.is_file() or json.loads(marker.read_text(encoding="utf-8")).get("version") != version or page != version:
+        raise ValueError(f"界面、.patch_version 和目标版本必须一致：{version}")
+
+
 def save_snapshot(version: str, target: Path, note: str) -> Path:
+    validate_build(target, version)
     MANIFEST_DIR.mkdir(parents=True, exist_ok=True)
     files = scan_dir(target)
     total_bytes = sum(int(v["size"]) for v in files.values())
@@ -375,6 +379,8 @@ def cmd_build(args) -> int:
     bases = [load_manifest(v) for v in from_versions]
     base_names = [b["version"] for b in bases]
     to_ver = args.to_version
+    marker = target / ".patch_version"
+    validate_build(target, to_ver)
     cur_files = scan_dir(target)
 
     if len(bases) == 1:
@@ -398,6 +404,10 @@ def cmd_build(args) -> int:
     if not added and not modified and not deleted:
         print(f"无改动（与 {from_ver} 完全一致），未生成补丁。")
         return 0
+
+    # Snapshots exclude installation metadata. Older online updaters only
+    # copy the payload, so explicitly include the new build's version marker.
+    modified[".patch_version"] = {"size": marker.stat().st_size, "sha256": sha256_file(marker)}
 
     now = dt.datetime.now().astimezone().isoformat(timespec="seconds")
     patch_name = f"KonDream-Lite-patch-{from_ver}-to-{to_ver}.zip"

@@ -59,6 +59,5 @@ export UV_CACHE_DIR="$CACHE/uv"
 export PYTHONPYCACHEPREFIX="$CACHE/pycache"
 export PYTHONPATH="$ROOT"
 
-"$PYTHON" -m unittest \
-  pet_voice.test_voice pet_voice.test_chat pet_voice.test_keystore pet_voice.test_bgm pet_voice.test_updater -v \
+"$PYTHON" -m unittest discover -s "$ROOT/pet_voice" -t "$ROOT" -v \
   2>&1 | tee -a "$CACHE/logs/tests.log"

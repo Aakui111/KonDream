@@ -60,6 +60,69 @@ class UpdateTests(unittest.TestCase):
             self.assertEqual(u.choose({"tag_name": tag}, "v1.1.0", True), [])
         self.assertEqual(u.choose({"tag_name":"v9.0.0-beta", "prerelease":True}, "v1.1.0", True), [])
 
+    def test_patch_builder_preserves_version_for_online_install(self):
+        from desktop import patch_tool
+        from types import SimpleNamespace
+
+        old, new = self.base / "old", self.base / "new"
+        for folder, tag in ((old, "v8.0.0"), (new, "v9.0.0")):
+            for name, content in FILES.items():
+                file = folder / name
+                file.parent.mkdir(parents=True, exist_ok=True)
+                file.write_bytes(content.replace(b"v9.0.0", tag.encode()))
+            (folder / ".patch_version").write_text(json.dumps({"version": tag}))
+        baseline = {"version": "v8.0.0", "files": patch_tool.scan_dir(old)}
+        args = SimpleNamespace(target=str(new), from_version="v8.0.0", to_version="v9.0.1", note="")
+        with patch.object(patch_tool, "PATCH_DIR", self.base), \
+             patch.object(patch_tool, "load_manifest", return_value=baseline), \
+             patch.object(patch_tool, "save_snapshot"):
+            with self.assertRaises(ValueError):
+                patch_tool.cmd_build(args)
+            args.to_version = "v9.0.0"
+            (new / HTML).write_bytes(NEW.replace(b"v9.0.0", b"v8.0.0"))
+            with self.assertRaises(ValueError):
+                patch_tool.cmd_build(args)
+            (new / HTML).write_bytes(NEW)
+            self.assertEqual(patch_tool.cmd_build(args), 0)
+        dest = self.base / "installed"
+        u.unpack(next(self.base.glob("*.zip")), dest, old, "v8.0.0", "v9.0.0", True)
+        self.assertEqual(json.loads((dest / ".patch_version").read_text())["version"], u.installed(dest / "app"))
+
+    def test_patch_filters_runtime_files_for_every_character(self):
+        from desktop.patch_tool import scan_dir
+        out = self.base / "app/outputs"
+        (out / ".voice_cache").mkdir(parents=True)
+        (out / ".voice_cache/greeting.wav").touch()
+        for who in ("fubuki", "mio", "sora", "guest"):
+            folder = out / who / "model"
+            folder.mkdir(parents=True)
+            for name in ("model.safetensors", "compact.delta", "compact.restore.partial", "KonDream.partial"):
+                (folder / name).touch()
+        files = scan_dir(self.base)
+        self.assertEqual(len(files), 4)
+        self.assertTrue(all(k.endswith("/compact.delta") for k in files))
+
+    def test_weight_delta_restore_is_atomic(self):
+        from pet_voice.compact_model import restore_delta, xor_weights
+        base = self.base / "base"
+        base.write_bytes(b"abcd")
+        target = self.base / "compact.safetensors"
+        target.write_bytes(b"1234")
+        delta = target.with_suffix(".delta")
+        xor_weights(base, target, delta)
+        target.write_bytes(b"prev")
+        marker = target.with_suffix(".sha256")
+        marker.write_text("bad")
+        with self.assertRaises(ValueError):
+            restore_delta(base, target)
+        self.assertEqual(target.read_bytes(), b"prev")
+        self.assertTrue(delta.exists())
+        self.assertFalse(target.with_suffix(".restore.partial").exists())
+        marker.write_text(hashlib.sha256(b"1234").hexdigest())
+        restore_delta(base, target)
+        self.assertEqual(target.read_bytes(), b"1234")
+        self.assertFalse(delta.exists())
+
     def test_download_resumes_after_timeout_and_short_read(self):
         data = b"0123456789"
         calls = []

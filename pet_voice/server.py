@@ -62,6 +62,7 @@ STATIC = Path(__file__).with_name("web")
 AVATAR = ROOT / "live2d"
 OUTFITS = ALL_OUTFITS
 CANNED = DEFAULT_CANNED
+MAX_TRANSCRIPT_BYTES = 2 * 1024 * 1024
 Emotion = Literal["neutral", "happy", "gentle", "playful", "surprised"]
 
 
@@ -139,7 +140,7 @@ class Desktop:
         self.switch_lock = asyncio.Lock()
         self.disk_cache = disk_cache
         self.pool = VoicePool(max_resident=max_resident)
-        self._warm_state: dict[tuple[str, str], tuple[dict, dict, int, int]] = {}
+        self._warm_state: dict[tuple[str, str], tuple[dict, dict, int]] = {}
         self.cache = {}
         self._preferred_steps = preferred_steps
         self.default_steps = DEFAULT_STEPS
@@ -389,6 +390,10 @@ class Desktop:
         self.error = None
         self.phase = "idle"
 
+    def _selected_steps(self, fallback):
+        allowed = CPU_STEPS if self.engine == "cpu" else RUST_STEPS
+        return self._preferred_steps if self._preferred_steps in allowed else fallback
+
     def _load(self):
         start = time.perf_counter()
         # VRAM safety red line: when max_resident == 1, close any old instance BEFORE loading new.
@@ -404,11 +409,7 @@ class Desktop:
         self.voice = voice
         self.phase = "warming"
         voice.warmup()
-        allowed_steps = CPU_STEPS if self.engine == "cpu" else RUST_STEPS
-        if self._preferred_steps is not None and self._preferred_steps in allowed_steps:
-            self.default_steps = self._preferred_steps
-        else:
-            self.default_steps = voice.info.get("default_steps", DEFAULT_STEPS)
+        self.default_steps = self._selected_steps(voice.info.get("default_steps", DEFAULT_STEPS))
         self.cache_steps = self.default_steps
 
         spec = get_character(self.character)
@@ -446,7 +447,7 @@ class Desktop:
         pool_key = (self.engine, self.character)
         evicted = self.pool.put_warm(pool_key, voice)
         self._close_voices(evicted)
-        self._warm_state[pool_key] = (dict(self.cache), dict(self.info), self.default_steps, self.cache_steps)
+        self._warm_state[pool_key] = (dict(self.cache), dict(self.info), self.cache_steps)
         if len(self._warm_state) > self.pool.max_resident:
             valid_keys = set(self.pool._entries.keys())
             for stale_key in list(self._warm_state.keys()):
@@ -880,7 +881,14 @@ def make_app(
         origin = request.headers.get("origin")
         if origin and origin != "http://" + request.headers.get("host", ""):
             return JSONResponse({"detail": "仅允许本机同源访问。"}, status_code=403)
-        if request.method == "POST":
+        if ((request.method == "PUT" and request.url.path.startswith("/chat/history/"))
+                or (request.method == "POST" and request.url.path == "/chat/memory/summarize")):
+            length = request.headers.get("content-length", "")
+            if not length.isdecimal() or len(length) > 7 or int(length) > MAX_TRANSCRIPT_BYTES:
+                return JSONResponse({"detail": "对话内容过大。"}, status_code=413)
+            if request.headers.get("content-type", "").split(";")[0].strip().lower() != "application/json":
+                return JSONResponse({"detail": "需要 application/json。"}, status_code=415)
+        elif request.method == "POST":
             length = request.headers.get("content-length", "")
             if request.url.path == "/bgm/upload":
                 if not length.isdecimal() or int(length) <= 0 or int(length) > MAX_BGM_BYTES:
@@ -1068,10 +1076,8 @@ def make_app(
         else:
             app.state.prefs = merge_prefs(app.state.prefs, **updates)
         desk = app.state.desk
-        allowed_steps = CPU_STEPS if desk.engine == "cpu" else RUST_STEPS
         desk._preferred_steps = app.state.prefs.voice_steps
-        if app.state.prefs.voice_steps in allowed_steps:
-            desk.default_steps = app.state.prefs.voice_steps
+        desk.default_steps = desk._selected_steps(desk.info.get("default_steps", DEFAULT_STEPS))
         return asdict(app.state.prefs)
 
     @app.get("/v1/characters")
@@ -1120,10 +1126,11 @@ def make_app(
                     desk.character = target_character
                     state = desk._warm_state.get(pool_key)
                     if state is not None:
-                        cached_map, info_map, def_steps, cache_steps = state
+                        cached_map, info_map, cache_steps = state
                         desk.cache = dict(cached_map)
                         desk.info = dict(info_map)
-                        desk.default_steps = def_steps
+                        # Existing clips keep their original sampling count.
+                        desk.default_steps = desk._selected_steps(info_map.get("default_steps", DEFAULT_STEPS))
                         desk.cache_steps = cache_steps
                     desk.error = None
                     desk.phase = "ready"
@@ -1140,10 +1147,11 @@ def make_app(
                         desk.info = {}
                         desk.error = None
                         desk.phase = "idle"
-                    if factories and target_engine in factories:
-                        desk.factory = _bind_factory(factories[target_engine], target_character)
                     desk.engine = target_engine
                     desk.character = target_character
+                # A warm hit must also change what gets rebuilt after release.
+                if factories and target_engine in factories:
+                    desk.factory = _bind_factory(factories[target_engine], target_character)
             if desk.phase == "idle":
                 desk.phase = "loading"
                 desk.loading = asyncio.create_task(desk.boot())
@@ -1187,13 +1195,13 @@ def make_app(
         return FileResponse(STATIC / "bgm.js", media_type="text/javascript")
 
     def _bgm_payload(items=None):
-        mio_theme = next((
-            f"/theme/bgm/mio_theme.{ext}"
-            for ext in ("ogg", "mp3", "wav", "m4a", "flac")
-            if (STATIC / "theme" / "bgm" / f"mio_theme.{ext}").is_file()
-        ), None)
+        themes = {}
+        for spec in CHARACTERS.values():
+            music = spec.theme_music(STATIC / "theme" / "bgm")
+            themes[spec.id] = f"/theme/bgm/{music.name}" if music else None
         return {
-            "mio_theme_url": mio_theme,
+            "theme_urls": themes,
+            **{f"{key}_theme_url": url for key, url in themes.items()},
             "items": list_bgms() if items is None else items,
             "removed_builtins": list_hidden_builtins(),
             "hidden_builtins": count_hidden_builtins(),

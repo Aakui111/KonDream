@@ -187,11 +187,20 @@
   window.addEventListener('resize', clearMiniWidth);
 
   // Keep the original playlist ID so existing order and hidden tracks survive.
-  let mioThemeUrl = null;
+  let themeUrls = {};
   function resolveTrack(track) {
     const theme = window.KonDreamTheme?.get?.();
-    if (track?.id === 'builtin_fubuki_theme' && theme?.id === 'mio' && mioThemeUrl) {
-      return {...track, name: theme.defaultBgmName, url: mioThemeUrl};
+    // Swap built-in slots without changing the saved playlist or duplicating a song.
+    const url = themeUrls[theme?.id];
+    if (url && track?.id === 'builtin_fubuki_theme') {
+      return {...track, name: theme.defaultBgmName, url};
+    }
+    const shared = !url && theme?.defaultBgmTrack;
+    if (shared && (track?.id === 'builtin_fubuki_theme' || track?.id === shared)) {
+      const id = track.id === shared ? 'builtin_fubuki_theme' : shared;
+      // A hidden song still owns its slot. Removing it must not remap the other slot.
+      const song = tracks.find(item => item.id === id) || removedBuiltins.find(item => item.id === id);
+      if (song) return {...track, name: song.name, url: song.url};
     }
     return track;
   }
@@ -669,7 +678,10 @@
       const res = await fetch('/bgm/list');
       if (res.ok) {
         const data = await res.json();
-        mioThemeUrl = data.mio_theme_url || null;
+        themeUrls = data.theme_urls ?? Object.fromEntries(
+          Object.entries(data).filter(([key]) => key.endsWith('_theme_url'))
+            .map(([key, url]) => [key.slice(0, -'_theme_url'.length), url])
+        );
         if (Array.isArray(data.items)) {
           tracks = data.items;
         }
@@ -689,6 +701,7 @@
     }
     renderLists();
     syncControls();
+    if (enabled && !audio.paused && tracks.length) await playCurrent();
   }
 
   audio.addEventListener('ended', () => {

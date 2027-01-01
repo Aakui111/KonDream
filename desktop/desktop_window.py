@@ -86,6 +86,9 @@ def start_backend(port: int):
     os.environ.pop("IRODORI_MODELS", None)
     os.environ.pop("IRO_CUDA_TF32", None)
 
+    from pet_voice.compact_model import restore_portable_weights
+    restore_portable_weights()
+
     import uvicorn
     from pet_voice.prefs_store import load_prefs
     from pet_voice.server import make_app
@@ -234,8 +237,9 @@ def main() -> int:
 
         win_prefs = _load_window_prefs()
         win_char = win_prefs.character
-        win_title = "KonDream · 大神澪" if win_char == "mio" else "KonDream · 白上吹雪"
-        win_bg = "#fff6ee" if win_char == "mio" else "#dff3ff"
+        from pet_voice.characters import get_character
+        win_title = f"KonDream · {get_character(win_char).name}"
+        win_bg = {"mio": "#fff6ee", "sora": "#edf2ff"}.get(win_char, "#dff3ff")
 
         window = webview.create_window(
             win_title,

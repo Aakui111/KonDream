@@ -33,10 +33,41 @@ def _make_wav_bytes() -> bytes:
     return header + (b"\x00" * data_size)
 
 
+def setUpModule():
+    """Keep app shutdown in tests from deleting the real expanded model."""
+    from unittest.mock import patch
+    from . import server
+
+    cleanup = patch.object(server, "cleanup_compact_safetensors")
+    cleanup.start()
+    unittest.addModuleCleanup(cleanup.stop)
+
+
 class BgmTests(unittest.IsolatedAsyncioTestCase):
     def setUp(self):
         root = Path(self.enterContext(TemporaryDirectory()))
         self.enterContext(patch.object(bgm_store, "CUSTOM_DIR", root / "bgm"))
+
+    async def test_theme_urls_follow_character_registry(self):
+        from dataclasses import replace
+        from . import server
+        root = Path(self.enterContext(TemporaryDirectory()))
+        music = root / "theme/bgm"
+        music.mkdir(parents=True)
+        (root / "live2d").mkdir()
+        (music / "guest_theme.mp3").touch()
+        guest = replace(server.CHARACTERS["sora"], id="guest")
+        with patch.dict(server.CHARACTERS, guest=guest), patch.object(server, "STATIC", root):
+            transport = httpx.ASGITransport(app=make_app())
+            async with httpx.AsyncClient(transport=transport, base_url="http://127.0.0.1") as client:
+                data = (await client.get("/bgm/list")).json()
+                self.assertEqual(set(data["theme_urls"]), set(server.CHARACTERS))
+                self.assertEqual(data["theme_urls"]["guest"], "/theme/bgm/guest_theme.mp3")
+                self.assertIsNone(data["theme_urls"]["sora"])
+                (music / "sora_theme.ogg").touch()
+                data = (await client.get("/bgm/list")).json()
+                self.assertEqual(data["sora_theme_url"], "/theme/bgm/sora_theme.ogg")
+                self.assertEqual(data["theme_urls"]["sora"], data["sora_theme_url"])
 
     async def test_bgm_routes_and_limits(self):
         transport = httpx.ASGITransport(app=make_app())

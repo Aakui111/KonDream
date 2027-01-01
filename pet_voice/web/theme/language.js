@@ -31,7 +31,7 @@
       const unit = m[3].startsWith('首') ? (ja?'曲':'tracks') : (ja?'件':'messages');
       return (m[1] || '') + m[2] + ' ' + unit + (m[3]==='首可添加'?(ja?'追加可能':' available'):'');
     }
-    m = value.match(/^已切换至 (白上吹雪|大神澪)(.*)$/);
+    m = value.match(/^已切换至 (白上吹雪|大神澪|时乃空)(.*)$/);
     if (m) return (ja?t(m[1])+'に切り替えました':'Switched to '+t(m[1])) +
       (m[2] ? (ja?'（音声準備中）':' (voice loading)') : '');
     m = value.match(/^(.+)共 (\d+) 个字符。云端提炼会将所选内容和分批草稿发送给 (.+)，预计 (\d+) 次请求，可能产生费用。$/);

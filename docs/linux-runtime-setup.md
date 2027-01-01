@@ -1,6 +1,6 @@
 # Linux / WSL2 Irodori CUDA runtime setup
 
-This guide assumes a **user-supplied Irodori-Rust v0.2.0 Linux x86_64 CUDA runtime** and an existing KonDream `.petservice` Python environment (see the [project README](../README.md)). You supply the runtime and voice assets separately. **Real CUDA startup and synthesis have not been verified on Linux or WSL2 for KonDream.**
+This guide documents the user-supplied Irodori v0.2.0 Linux x86_64 CUDA runtime and a KonDream `.petservice` Python environment (see the [project README](../README.md)). You supply the runtime and voice assets separately. `./start-linux.sh` defaults to the upstream Vulkan runtime under `pet_voice/rust_runtime/bin/irodori`; set `IRODORI_BACKEND=cuda` to use the CUDA runtime described here. **Real CUDA startup and synthesis have not been verified on Linux or WSL2 for KonDream.**
 
 ## 1. Runtime release and checksums
 
@@ -33,7 +33,7 @@ From the KonDream project root, create the versioned runtime directory once, bef
 .petservice/bin/python -B -m pet_voice.runtime_paths --prepare-runtime-dir
 ```
 
-On Linux x86_64 with the default version and variant and no binary override set, it prints:
+With `IRODORI_BACKEND=cuda`, the default version and variant, and no binary override, it prints:
 
 ```text
 <project>/.cache/irodori/runtime/linux-x86_64-v0.2.0-cuda
@@ -45,7 +45,7 @@ This directory is under Git-ignored `.cache/`. The helper rejects symlinked dire
 chmod u+x -- .cache/irodori/runtime/linux-x86_64-v0.2.0-cuda/irodori
 ```
 
-The application automatically selects that binary on Linux x86_64 with the default settings. To pin a specific executable inside the project, export `KONDREAM_IRODORI_BIN` before launching Python. For example:
+The application selects this versioned binary when `IRODORI_BACKEND=cuda`. Vulkan uses the binary shipped in `pet_voice/rust_runtime/bin/irodori`. To pin a specific executable inside the project, export `KONDREAM_IRODORI_BIN` before launching Python. For example:
 
 ```bash
 export KONDREAM_IRODORI_BIN="$PWD/.cache/irodori/runtime/linux-x86_64-v0.2.0-cuda/irodori"
@@ -53,7 +53,7 @@ export KONDREAM_IRODORI_BIN="$PWD/.cache/irodori/runtime/linux-x86_64-v0.2.0-cud
 
 The override names the executable, including `irodori`. Relative overrides are anchored to the project root. Explicit binary and monitor paths must resolve inside the project; a symlink pointing outside is rejected.
 
-Runtime identity settings are optional. `KONDREAM_IRODORI_VERSION` defaults to `v0.2.0`; `KONDREAM_IRODORI_VARIANT` defaults to `cuda` on Linux. They name the versioned runtime directory (`linux-x86_64-<version>-<variant>`). `KONDREAM_IRODORI_COMMIT` overrides the runtime revision used to separate runtime/cache identities; it does not download or select an executable. When unset, the default v0.2.0 runtime uses revision `9370067e990805fe9af3a9067979022bc5b71a3f`. Set an explicit commit/revision when replacing a runtime in place so cached artifacts cannot be confused with the previous build.
+Runtime identity settings are optional. `KONDREAM_IRODORI_VERSION` defaults to `v0.2.0`; `KONDREAM_IRODORI_VARIANT` defaults to `cuda` when `IRODORI_BACKEND=cuda` and to `vulkan` otherwise. They name the versioned runtime directory (`linux-x86_64-<version>-<variant>`). `KONDREAM_IRODORI_COMMIT` overrides the runtime revision used to separate runtime/cache identities; it does not download or select an executable. When unset, the default v0.2.0 runtime uses revision `9370067e990805fe9af3a9067979022bc5b71a3f`. Set an explicit commit/revision when replacing a runtime in place so cached artifacts cannot be confused with the previous build.
 
 For an optional monitor executable, `KONDREAM_IRODORI_MONITOR_BIN` is the preferred override; `KONDREAM_IRODORI_MONITOR` remains a compatibility alias. Both values name the executable itself and must resolve inside the project. Without either override, the helper looks for `irodori-monitor` beside the selected `irodori` binary. The monitor is optional; the Python Rich monitor can be used when it is absent.
 
@@ -106,6 +106,7 @@ After the runtime and one character's assets are in place, run this from the pro
 
 ```bash
 export KONDREAM_IRODORI_DECODER_MATH=auto
+export IRODORI_BACKEND=cuda
 
 no_proxy=127.0.0.1,localhost .petservice/bin/python -B - <<'PY'
 import io
@@ -197,7 +198,9 @@ If the terminal process can be launched, the Linux response is `mode: "launch-re
 
 On Linux, secure key persistence requires the pinned `keyring==25.7.0` stack and a usable system backend. For Secret Service, the user's D-Bus session must be active (`DBUS_SESSION_BUS_ADDRESS` set) and a Secret Service provider must be running. KonDream probes it with read-only D-Bus calls: it reads the default alias and collection lock state, and searches existing item metadata only when the collection is unlocked. The probe does not start the service, create a collection, unlock it, or read stored secret values. If the default collection is missing, locked, or its state cannot be confirmed, `saved_state` is `unknown` and secure storage is reported unavailable; it is not treated as an empty store. Check `/chat/config` → `key_storage` and `saved_state` for the detected state.
 
-KWallet is recognized as a native keyring backend, but the current implementation cannot confirm its saved-item state without prompting. It therefore fails closed: storage is reported unavailable, `saved_state` remains `unknown`, and keyring save/delete operations are not attempted. When saving from the page in this state, the key can be kept only in that page's session memory; it is cleared on page exit/reload and is never written to a plaintext file. A direct save request returns 503 when secure storage is unavailable.
+KWallet is recognized as a native keyring backend, but KonDream cannot confirm its saved-item state without prompting. It therefore fails closed: storage is reported unavailable, `saved_state` remains `unknown`, and keyring save/delete operations are not attempted. When saving from the page in this state, the key can be kept only in that page's session memory; it is cleared on page exit/reload and is never written to a plaintext file. A direct save request returns 503 when secure storage is unavailable.
+
+Windows continues to use its existing DPAPI-protected key file. Linux only detects legacy DPAPI files; it leaves those files untouched because Linux cannot decrypt them. The page reports this through `/chat/config` → `key_migration`.
 
 The server recognizes `DEEPSEEK_API_KEY` and `GEMINI_API_KEY`; a key supplied by the current page session takes precedence over the corresponding environment variable, which takes precedence over a securely stored key. Do not put real key values in shell history, logs, screenshots, or test reports. Windows DPAPI key files cannot be decrypted on Linux; detected files are preserved and the user must configure a key again or use an environment variable.
 

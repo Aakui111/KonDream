@@ -18,6 +18,8 @@ from urllib.error import HTTPError, URLError
 
 from fastapi import APIRouter, HTTPException, Request
 
+from .versioning import installed, version
+
 ROOT = Path(__file__).resolve().parents[1]
 REPO = "xeefish/KonDream"
 API = f"https://api.github.com/repos/{REPO}/releases/latest"
@@ -25,18 +27,6 @@ LOG = logging.getLogger(__name__)
 RANGE_SIZE = 8 * 1024 * 1024
 RETRY_DELAYS = (1, 2, 4)
 NETWORK_ERRORS = (TimeoutError, ConnectionError, URLError, http.client.IncompleteRead, ssl.SSLEOFError)
-
-
-def version(tag):
-    match = re.fullmatch(r"v?(\d+)\.(\d+)\.(\d+)", tag)
-    if not match:
-        raise ValueError("无法识别版本号")
-    return tuple(map(int, match.groups()))
-
-
-def installed(root):
-    html = (root / "pet_voice/web/chat.html").read_text(encoding="utf8")
-    return re.search(r'id="appVersion"[^>]*>(v[0-9.]+)<', html)[1]
 
 
 def choose(release, current, portable):
@@ -158,7 +148,7 @@ def safe_path(folder, name):
 
 
 def skip_cache(folder, names):
-    excluded = {"__pycache__", "KonDream.partial"}
+    excluded = {"__pycache__", ".voice_cache", "KonDream.partial", "compact.restore.partial"}
     if "compact.safetensors" in names:
         excluded.add("model.safetensors")
     for name in names:
