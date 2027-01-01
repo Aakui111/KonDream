@@ -85,6 +85,31 @@ class StorageTests(unittest.IsolatedAsyncioTestCase):
                     self.assertIn(f"第{total - 20}条", lines[0])
                     self.assertIn(f"第{total - 1}条", lines[-1])
 
+    async def test_summary_stores_memory_for_the_spoken_character(self):
+        summarize = AsyncMock(return_value="用户喜欢聊天")
+        async with self.client() as client:
+            with patch("pet_voice.chat._summarize_messages", summarize):
+                done = await client.post("/chat/memory/summarize", json={
+                    "conv_id": "c_mixed1", "character": "sora", "messages": conversation(20)})
+                self.assertEqual(done.status_code, 200)
+            listed = {character: (await client.get(
+                "/chat/memory", params={"character": character})).json()["items"]
+                for character in ("sora", "fubuki")}
+        self.assertEqual([m["text"] for m in listed["sora"]], ["用户喜欢聊天"])
+        self.assertEqual(listed["fubuki"], [])
+        self.assertIn("用户喜欢聊天", memory_store.memory_prompt_block(character="sora"))
+        self.assertNotIn("用户喜欢聊天", memory_store.memory_prompt_block(character="fubuki"))
+
+    def test_memories_without_character_fall_back_to_the_id(self):
+        memory_store.add_memory("c_mio_old1", "mio 的记忆", 20)
+        memory_store.add_memory("c_old1", "默认的记忆", 20)
+        memory_store.add_memory("import_me", "导入的记忆", 0)
+        texts = {character: {m["text"] for m in memory_store.list_memories(character=character)}
+                 for character in ("fubuki", "mio", "sora")}
+        self.assertEqual(texts["mio"], {"mio 的记忆", "导入的记忆"})
+        self.assertEqual(texts["fubuki"], {"默认的记忆", "导入的记忆"})
+        self.assertEqual(texts["sora"], {"导入的记忆"})
+
     async def test_summary_skips_messages_that_are_gone(self):
         memory_store.add_memory("c_long", "旧摘要", 20)
         summarize = AsyncMock(return_value="用户喜欢聊天")
