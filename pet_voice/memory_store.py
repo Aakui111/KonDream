@@ -60,11 +60,12 @@ def _is_imported(conv_id: str) -> bool:
     return str(conv_id).startswith("import_") or imported_character_owner(conv_id) is not None
 
 
-def _belongs_to_character(conv_id: str, character: str) -> bool:
-    cid = str(conv_id or "")
+def _belongs_to_character(memory: dict, character: str) -> bool:
+    cid = str(memory.get("conv_id") or "")
     if cid.startswith("import_"):
         return True
-    return infer_character_from_id(cid) == character
+    # Memories saved by older versions have no character, so fall back to the ID.
+    return infer_character_from_id(cid, memory.get("character")) == character
 
 
 def _drop_oldest(memories: list) -> list:
@@ -81,7 +82,7 @@ def _drop_oldest(memories: list) -> list:
     return [item for i, item in enumerate(memories) if i not in dropped]
 
 
-def add_memory(conv_id: str, text: str, cursor: int) -> dict:
+def add_memory(conv_id: str, text: str, cursor: int, character: str | None = None) -> dict:
     imported = _is_imported(conv_id)
     clean = " ".join(text.split())[:600 if imported else 160]
     data = _read_store(for_update=True)
@@ -91,6 +92,8 @@ def add_memory(conv_id: str, text: str, cursor: int) -> dict:
         "text": clean,
         "created_at": time.time(),
     }
+    if character in CHARACTERS:
+        entry["character"] = character
     data["memories"].append(entry)
     data["memories"] = _drop_oldest(data["memories"])
     if imported:
@@ -105,7 +108,7 @@ def add_memory(conv_id: str, text: str, cursor: int) -> dict:
 def list_memories(character: str | None = None) -> list[dict]:
     items = [m for m in _read_store()["memories"] if isinstance(m, dict) and m.get("text")]
     if character:
-        items = [m for m in items if _belongs_to_character(m.get("conv_id", ""), character)]
+        items = [m for m in items if _belongs_to_character(m, character)]
     items.sort(key=lambda m: float(m.get("created_at") or 0), reverse=True)
     return items
 
