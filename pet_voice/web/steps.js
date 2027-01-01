@@ -23,6 +23,12 @@ window.configureVoiceSteps = function(steps) {
     engine.value=savedEngine;
     engine.addEventListener('change',()=>syncSteps());
   }
+  function setEngines(available){
+    if(!engine||!available)return;
+    const current=engine.value;
+    for(const option of [...engine.options])if(!available.includes(option.value))option.remove();
+    if(engine.value!==current)syncSteps();
+  }
   syncSteps(savedSteps);
-  return {engine,syncSteps};
+  return {engine,syncSteps,setEngines};
 };

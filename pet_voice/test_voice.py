@@ -494,7 +494,8 @@ class AccelerationTests(unittest.IsolatedAsyncioTestCase):
 
         with TemporaryDirectory() as tmp:
             store = Path(tmp) / "prefs.json"
-            with patch.object(prefs_store, "STORE_PATH", store):
+            with patch.object(prefs_store, "STORE_PATH", store), \
+                    patch.object(prefs_store, "VALID_ENGINES", ("rust", "cpu")):
                 # Missing file falls back to defaults.
                 prefs = prefs_store.load_prefs()
                 self.assertEqual((prefs.character, prefs.engine), ("fubuki", "rust"))
@@ -918,6 +919,27 @@ class AccelerationTests(unittest.IsolatedAsyncioTestCase):
                     self.assertTrue(prewarm_task.cancelled() or prewarm_task.cancelling())
                     self.assertIsNone(desk._prewarm_task)
 
+    def test_saved_cpu_engine_is_ignored_where_it_cannot_run(self):
+        from pathlib import Path
+        from tempfile import TemporaryDirectory
+        from unittest.mock import patch
+        from fastapi.testclient import TestClient
+        from . import prefs_store, server
+
+        with TemporaryDirectory() as tmp:
+            store_path = Path(tmp) / "prefs.json"
+            store_path.write_text('{"engine": "cpu", "character": "mio"}', encoding="utf-8")
+            with patch.object(prefs_store, "STORE_PATH", store_path), \
+                    patch.object(prefs_store, "VALID_ENGINES", ("rust",)), \
+                    patch.object(server, "VALID_ENGINES", ("rust",)):
+                app = server.make_app(Dummy, factories={"rust": Dummy}, persist_prefs=True)
+                with TestClient(app, base_url="http://127.0.0.1") as client:
+                    prefs = client.get("/v1/prefs").json()
+                    self.assertEqual((prefs["engine"], prefs["character"]), ("rust", "mio"))
+                    self.assertEqual(client.get("/health").json()["engines"], ["rust"])
+                    self.assertEqual(client.put("/v1/prefs", json={"engine": "cpu"}).json()["engine"], "rust")
+                    self.assertEqual(client.post("/v1/wake?engine=cpu", json={}).status_code, 409)
+
     async def test_prefs_roundtrip_and_restart_restores_all_settings(self):
         from pathlib import Path
         from tempfile import TemporaryDirectory
@@ -945,7 +967,8 @@ class AccelerationTests(unittest.IsolatedAsyncioTestCase):
         }
         with TemporaryDirectory() as tmp:
             store_path = Path(tmp) / "prefs.json"
-            with patch.object(prefs_store, "STORE_PATH", store_path):
+            with patch.object(prefs_store, "STORE_PATH", store_path), \
+                    patch.object(prefs_store, "VALID_ENGINES", ("rust", "cpu")):
                 app1 = make_app(Dummy, initial="rust", persist_prefs=True)
                 with TestClient(app1, base_url="http://127.0.0.1") as c1:
                     before = c1.get("/v1/prefs").json()
